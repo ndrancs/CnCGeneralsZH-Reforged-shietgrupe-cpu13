@@ -541,9 +541,26 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
         // All files access: with it the game's folder is Documents/ZhReforged, so the player's data,
         // mods, settings and saves survive an uninstall; the game plays without it from its own folder.
-        if (!ZeroHourActivity.documentsAllowed())
+        if (!ZeroHourActivity.documentsAllowed()) {
+            // Show a one-time prompt on first launch if permission not yet granted
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("All files access needed")
+                .setMessage("Mods and game files are stored in Documents/ZhReforged. " +
+                    "Please grant \"All files access\" in system settings to enable mod browsing and ensure your saved games survive uninstallation.")
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                })
+                .setNegativeButton("Later", null)
+                .setCancelable(true)
+                .show();
             blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
                 getString(R.string.zh_storage_grant), false, this::askDocuments), homeRow());
+        } else {
+            // Permission already granted: show a brief confirmation
+            blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
+                getString(R.string.zh_storage_grant), false, null), homeRow());
+        }
 
         blocks.addView(creditsBlock(), homeRow());
     }
