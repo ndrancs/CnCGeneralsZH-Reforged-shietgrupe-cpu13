@@ -13,6 +13,7 @@
     <string name="zh_address_hint">Kodun altındaki adres</string>
     <string name="zh_connect">BAĞLAN</string>
     <string name="zh_folder">KLASÖRDEN AL</string>
+    <string name="zh_grant_file_access">DOSYA ERİŞİMİ VER</string>
     <string name="zh_pick_generals">Şimdi Generals klasörünü seç</string>
 
     <string name="zh_receiving">Bilgisayardan alınıyor</string>

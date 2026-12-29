@@ -16,6 +16,7 @@
     <string name="zh_address_hint">Address under the code</string>
     <string name="zh_connect">CONNECT</string>
     <string name="zh_folder">IMPORT FROM FOLDER</string>
+    <string name="zh_grant_file_access">GRANT FILE ACCESS</string>
     <string name="zh_pick_generals">Now pick the Generals folder</string>
 
     <!-- The copy -->

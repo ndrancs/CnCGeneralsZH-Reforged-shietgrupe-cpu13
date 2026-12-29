@@ -4,15 +4,16 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
-import android.content.res.Resources;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
-import android.content.res.Configuration;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -166,6 +167,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         } else {
             updateChecked = true;
         }
+        documentsBefore = ZeroHourActivity.documentsAllowed();
         askCrash();
     }
 
@@ -200,11 +202,16 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         if (battle != null)
             battle.resume();
         // Back from the All files access screen: the move into Documents/ZhReforged runs now, and the
-        // home screen is rebuilt without the storage block.
+        // current screen is rebuilt with the updated folder.
         boolean documents = ZeroHourActivity.documentsAllowed();
-        if (homeShown && panel != null && documents && !documentsBefore) {
+        if (panel != null && documents && !documentsBefore) {
             root = ZeroHourActivity.dataFolder(this);
-            home();
+            if (homeShown)
+                home();
+            else if (scanShown)
+                files();
+            else if (modsShown)
+                showMods();
         }
         documentsBefore = documents;
     }
@@ -471,6 +478,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
     private String launchArgs;
     private boolean homeShown;
+    private boolean scanShown;
     // the footage behind every panel, clear round it and blurred under it (its Frost)
     private Battle battle;
     private volatile List<Servers.Server> servers;
@@ -540,38 +548,22 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
         // All files access: with it the game's folder is Documents/ZhReforged, so the player's data,
         // mods, settings and saves survive an uninstall; the game plays without it from its own folder.
-                // Check if we've already shown the "All files access needed" first-launch prompt
-        SharedPreferences prefs = getSharedPreferences("mods_prefs", MODE_PRIVATE);
-        boolean shownFirstLaunch = prefs.getBoolean("files_access_prompt_shown", false);
-
-        if (!ZeroHourActivity.documentsAllowed() && !shownFirstLaunch) {
-            // Show a one-time prompt on first launch if permission not yet granted
-            new android.app.AlertDialog.Builder(this)
-                .setTitle("All files access needed")
-                .setMessage("Mods and game files are stored in Documents/ZhReforged. " +
-                    "Please grant \"All files access\" in system settings to enable mod browsing and ensure your saved games survive uninstallation.")
-                .setPositiveButton("Open Settings", (dialog, which) -> {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName())));
-                })
-                .setNegativeButton("Later", null)
-                .setCancelable(true)
-                .show();
-            // Mark that we've shown the first-launch prompt
-            SharedPreferences.Editor editor = prefs.edit();
-            editor.putBoolean("files_access_prompt_shown", true);
-            editor.apply();
+        if (!ZeroHourActivity.documentsAllowed()) {
+            SharedPreferences modsPrefs = getSharedPreferences("mods_prefs", MODE_PRIVATE);
+            boolean shownFirstLaunch = modsPrefs.getBoolean("files_access_prompt_shown", false);
+            if (!shownFirstLaunch) {
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle("All files access needed")
+                    .setMessage("Mods and game files are stored in Documents/ZhReforged. " +
+                        "Please grant \"All files access\" in system settings to enable mod browsing and ensure your saved games survive uninstallation.")
+                    .setPositiveButton("Open Settings", (dialog, which) -> askDocuments())
+                    .setNegativeButton("Later", null)
+                    .setCancelable(true)
+                    .show();
+                modsPrefs.edit().putBoolean("files_access_prompt_shown", true).apply();
+            }
             blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
                 getString(R.string.zh_storage_grant), false, this::askDocuments), homeRow());
-        } else if (!ZeroHourActivity.documentsAllowed() && shownFirstLaunch) {
-            // Permission still not granted, but we already showed the prompt once;
-            // just show the storage row with the grant button
-            blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
-                getString(R.string.zh_storage_grant), false, this::askDocuments), homeRow());
-        } else {
-            // Permission already granted
-            blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
-                getString(R.string.zh_storage_grant), false, null), homeRow());
         }
 
         blocks.addView(creditsBlock(), homeRow());
@@ -1038,26 +1030,24 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             modCatalogStatus = "idle";
         modsNotice = null;
         // Prompt for "All files access" if not yet granted, before showing the MODS screen
-        SharedPreferences prefs = getSharedPreferences("mods_prefs", MODE_PRIVATE);
-        boolean shownFirstLaunch = prefs.getBoolean("files_access_prompt_shown", false);
+        SharedPreferences modsPrefs = getSharedPreferences("mods_prefs", MODE_PRIVATE);
+        boolean shownFirstLaunch = modsPrefs.getBoolean("files_access_prompt_shown", false);
 
         if (!ZeroHourActivity.documentsAllowed() && !shownFirstLaunch) {
-            // Show a one-time prompt on first launch if permission not yet granted
+            // Show a one-time prompt if permission not yet granted
             new android.app.AlertDialog.Builder(this)
                 .setTitle("All files access needed")
                 .setMessage("Mods and game files are stored in Documents/ZhReforged. " +
                     "Please grant \"All files access\" in system settings to enable mod browsing and ensure your saved games survive uninstallation.")
                 .setPositiveButton("Open Settings", (dialog, which) -> {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName())));
+                    askDocuments();
+                    showMods();
                 })
-                .setNegativeButton("Later", null)
+                .setNegativeButton("Later", (dialog, which) -> showMods())
+                .setOnCancelListener(dialog -> showMods())
                 .setCancelable(true)
                 .show();
-            // Mark that we've shown the first-launch prompt
-            SharedPreferences.Editor editor = prefs.edit();
-            editor.putBoolean("files_access_prompt_shown", true);
-            editor.apply();
+            modsPrefs.edit().putBoolean("files_access_prompt_shown", true).apply();
             return;
         }
         showMods();
@@ -1598,6 +1588,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             screen.addView(frost, 1, new FrameLayout.LayoutParams(0, 0));
         }
         homeShown = false;
+        scanShown = false;
         modsShown = false;
         modProgressViews.clear();
         panelFits = false;
@@ -1678,6 +1669,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
     private void showScan() {
         newPanel(getString(R.string.zh_files_title), getString(R.string.zh_files_sub));
+        scanShown = true;
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
         panel.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -1773,6 +1765,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
                     .showSoftInput(address, 0);
             }
         });
+        if (!ZeroHourActivity.documentsAllowed()) {
+            Look.Key grant = addKey(foot, getString(R.string.zh_grant_file_access), true, false, this::askDocuments);
+            ((LinearLayout.LayoutParams) grant.getLayoutParams()).leftMargin = look.px(Look.GAP);
+        }
         foot.addView(spacer());
         addKey(foot, getString(R.string.zh_folder), false, true, new Runnable() {
             @Override
