@@ -430,6 +430,9 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	m_skirtStale = TRUE;
 	m_skirtLightStale = FALSE;
 	m_skirtBuiltFrame = 0;
+	for (Int i = 0; i < 6; ++i)
+		m_skirtBuiltLight[i] = 0.0f;
+	m_skirtBuiltLightValid = FALSE;
 	m_skirtFadePending = FALSE;
 	m_skirtFadeMirrored = FALSE;
 	m_skirtBackdropPending = FALSE;
@@ -4154,6 +4157,15 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 		}
 	}
 	m_skirtBuiltFrame = max(1u, WW3D::Get_Frame_Count());
+	if (TheGlobalData != NULL) {
+		m_skirtBuiltLight[0] = TheGlobalData->m_terrainAmbient[0].red;
+		m_skirtBuiltLight[1] = TheGlobalData->m_terrainAmbient[0].green;
+		m_skirtBuiltLight[2] = TheGlobalData->m_terrainAmbient[0].blue;
+		m_skirtBuiltLight[3] = TheGlobalData->m_terrainDiffuse[0].red;
+		m_skirtBuiltLight[4] = TheGlobalData->m_terrainDiffuse[0].green;
+		m_skirtBuiltLight[5] = TheGlobalData->m_terrainDiffuse[0].blue;
+		m_skirtBuiltLightValid = TRUE;
+	}
 	DEBUG_LOG(("TERRAIN SKIRT: %d quads in %d chunks, %d blended where patches meet, %d cells past the edge\n",
 		totalQuads, (Int)m_skirtChunks.size(), totalBlendQuads, reach));
 }
@@ -4572,9 +4584,24 @@ void BaseHeightMapRenderObjClass::drawSkirt(RenderInfoClass &rinfo)
 		buildSkirt();
 	} else if (m_skirtLightStale) {
 #ifdef __ANDROID__
-		const UnsignedInt SKIRT_LIGHT_REBUILD_FRAMES = 450;
-		if (m_skirtBuiltFrame == 0 || WW3D::Get_Frame_Count() - m_skirtBuiltFrame >= SKIRT_LIGHT_REBUILD_FRAMES)
-			buildSkirt();
+		if (m_skirtBuiltLightValid && TheGlobalData != NULL) {
+			const RGBColor &amb = TheGlobalData->m_terrainAmbient[0];
+			const RGBColor &diff = TheGlobalData->m_terrainDiffuse[0];
+			const Real delta = fabsf(amb.red - m_skirtBuiltLight[0]) + fabsf(amb.green - m_skirtBuiltLight[1])
+				+ fabsf(amb.blue - m_skirtBuiltLight[2]) + fabsf(diff.red - m_skirtBuiltLight[3])
+				+ fabsf(diff.green - m_skirtBuiltLight[4]) + fabsf(diff.blue - m_skirtBuiltLight[5]);
+			if (delta < 0.12f) {
+				m_skirtLightStale = FALSE;
+			} else {
+				const UnsignedInt SKIRT_LIGHT_REBUILD_FRAMES = 450;
+				if (m_skirtBuiltFrame == 0 || WW3D::Get_Frame_Count() - m_skirtBuiltFrame >= SKIRT_LIGHT_REBUILD_FRAMES)
+					buildSkirt();
+			}
+		} else {
+			const UnsignedInt SKIRT_LIGHT_REBUILD_FRAMES = 450;
+			if (m_skirtBuiltFrame == 0 || WW3D::Get_Frame_Count() - m_skirtBuiltFrame >= SKIRT_LIGHT_REBUILD_FRAMES)
+				buildSkirt();
+		}
 #else
 		buildSkirt();
 #endif

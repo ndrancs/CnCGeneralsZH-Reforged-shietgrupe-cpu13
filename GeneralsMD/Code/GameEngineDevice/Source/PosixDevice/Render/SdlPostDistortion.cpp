@@ -101,6 +101,7 @@ struct SdlPostDistortion::Impl
     SDL_GPUDevice *Device = nullptr;
     SDL_GPUShader *Vertex = nullptr;
     SDL_GPUSampler *Sampler = nullptr;
+    SDL_GPUSampler *PointSampler = nullptr;
     SDL_GPUTexture *Snapshot = nullptr;
     unsigned Width = 0, Height = 0, Format = 0, Count = 0;
     DX11PostWarp Warps[DX11_POST_WARP_LIMIT] = {};
@@ -133,6 +134,16 @@ struct SdlPostDistortion::Impl
             info.max_lod = 1000;
             Sampler = SDL_CreateGPUSampler(Device, &info);
             if (!Sampler) return fail(SDL_GetError());
+            ++Creations;
+        }
+        if (!PointSampler) {
+            SDL_GPUSamplerCreateInfo info = {};
+            info.min_filter = info.mag_filter = SDL_GPU_FILTER_NEAREST;
+            info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+            info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+            info.max_lod = 1000;
+            PointSampler = SDL_CreateGPUSampler(Device, &info);
+            if (!PointSampler) return fail(SDL_GetError());
             ++Creations;
         }
         if (!program.Shader) {
@@ -390,7 +401,8 @@ bool SdlPostDistortion::Apply_Heat(SdlGpuFrame &frame, const SdlTarget &scene, c
     SdlRecordedDraw clear=draw(s.ClearPipeline,field,3),splats=draw(s.HeatPipeline,field,6);
     splats.VertexBuffer=s.HeatBuffer;splats.InstanceCount=s.HeatCount;
     splats.SamplerCount=s.HeatSamplers;
-    splats.Textures[0]=splats.Textures[1]=beforePost.SampledDepth;splats.Samplers[0]=splats.Samplers[1]=s.Sampler;
+    // Mali Vulkan faults (GROUP_ERROR_FATAL) when a linear sampler reads R32_FLOAT depth.
+    splats.Textures[0]=splats.Textures[1]=beforePost.SampledDepth;splats.Samplers[0]=splats.Samplers[1]=s.PointSampler;
     SdlRecordedDraw snapshot=draw(s.Copy.Pipelines[format_slot(s.HeatFormat)],copy,3);
     snapshot.SamplerCount=s.Copy.Samplers;snapshot.Textures[0]=snapshot.Textures[1]=scene.Colour;
     snapshot.Samplers[0]=snapshot.Samplers[1]=s.Sampler;
@@ -430,13 +442,14 @@ bool SdlPostDistortion::Release(SdlGpuFrame &frame)
     if(s.ClearPipeline)SDL_ReleaseGPUGraphicsPipeline(s.Device,s.ClearPipeline);
     if (s.Vertex) SDL_ReleaseGPUShader(s.Device, s.Vertex);
     if (s.Sampler) SDL_ReleaseGPUSampler(s.Device, s.Sampler);
+    if (s.PointSampler) SDL_ReleaseGPUSampler(s.Device, s.PointSampler);
     if (s.Snapshot) SDL_ReleaseGPUTexture(s.Device, s.Snapshot);
     for(auto *shader:{s.HeatVertex,s.HeatPixel,s.ClearPixel})if(shader)SDL_ReleaseGPUShader(s.Device,shader);
     if(s.HeatField)SDL_ReleaseGPUTexture(s.Device,s.HeatField);
     if(s.HeatCopy)SDL_ReleaseGPUTexture(s.Device,s.HeatCopy);
     s.HeatPipeline=s.ClearPipeline=nullptr;s.HeatVertex=s.HeatPixel=s.ClearPixel=nullptr;
     s.HeatField=s.HeatCopy=nullptr;s.HeatWidth=s.HeatHeight=s.HeatFormat=0;
-    s.Vertex = nullptr; s.Sampler = nullptr; s.Snapshot = nullptr;
+    s.Vertex = nullptr; s.Sampler = nullptr; s.PointSampler = nullptr; s.Snapshot = nullptr;
     s.Owner = nullptr; s.Device = nullptr; s.Width = s.Height = s.Format = 0;
     Abandon(); return true;
 }
@@ -445,7 +458,7 @@ SdlPostDistortionResources SdlPostDistortion::Resources() const
 {
     const Impl &s = *State; SdlPostDistortionResources result;
     result.Textures = s.Snapshot != nullptr; result.Shaders = s.Vertex != nullptr;
-    result.Samplers = s.Sampler != nullptr; result.Creations = s.Creations;
+    result.Samplers = (s.Sampler != nullptr) + (s.PointSampler != nullptr); result.Creations = s.Creations;
     for (const auto *program : {&s.Copy, &s.Warp, &s.HeatComposite}) {
         result.Shaders += program->Shader != nullptr;
         for (auto *pipeline : program->Pipelines) result.Pipelines += pipeline != nullptr;

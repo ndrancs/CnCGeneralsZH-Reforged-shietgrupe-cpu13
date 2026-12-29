@@ -556,6 +556,8 @@ protected:
 	Bool m_skirtStale;
 	Bool m_skirtLightStale;	///< lighting changed; throttled rebuild on Android to avoid DAYNIGHT hitches
 	UnsignedInt m_skirtBuiltFrame;	///< WW3D frame count when buildSkirt last completed
+	Real m_skirtBuiltLight[6];	///< terrain ambient + diffuse RGB when buildSkirt last ran
+	Bool m_skirtBuiltLightValid;
 	std::vector<Int> m_skirtVisible;	///< the chunks drawSkirt drew last, which drawSkirtFade draws again
 	Bool m_skirtFadePending;	///< drawSkirt drew and drawSkirtFade has not yet
 	Bool m_skirtFadeMirrored;	///< that drawSkirt was into Modern's mirror, both sides

@@ -1996,6 +1996,10 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 			return true;
 		if( !candidate->isKindOf( KINDOF_PRELOAD ) )
 			return false;
+		if( candidate->isKindOf( KINDOF_SHRUBBERY ) || candidate->isKindOf( KINDOF_PROJECTILE )
+			|| candidate->isKindOf( KINDOF_DEBRIS ) || candidate->isKindOf( KINDOF_MINE )
+			|| ( candidate->isKindOf( KINDOF_IMMOBILE ) && !candidate->isKindOf( KINDOF_STRUCTURE ) ) )
+			return false;
 		if( activeSides.empty() )
 			return true;
 		AsciiString ownerSide = candidate->getDefaultOwningSide();

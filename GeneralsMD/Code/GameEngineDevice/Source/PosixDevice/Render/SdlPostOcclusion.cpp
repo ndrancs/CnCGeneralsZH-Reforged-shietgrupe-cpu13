@@ -61,6 +61,7 @@ struct SdlPostOcclusion::Impl
     SDL_GPUDevice *Device = nullptr;
     SDL_GPUShader *Vertex = nullptr;
     SDL_GPUSampler *Sampler = nullptr;
+    SDL_GPUSampler *PointSampler = nullptr;
     SDL_GPUTexture *White = nullptr;
     SdlSceneCaptureRequest Applied;
     bool Occluded = false;
@@ -123,6 +124,16 @@ struct SdlPostOcclusion::Impl
             info.max_lod = 1000;
             Sampler = SDL_CreateGPUSampler(Device, &info);
             if (!Sampler) return fail(std::string("AO sampler: ") + SDL_GetError());
+            ++Creations;
+        }
+        if (!PointSampler) {
+            SDL_GPUSamplerCreateInfo info = {};
+            info.min_filter = info.mag_filter = SDL_GPU_FILTER_NEAREST;
+            info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+            info.address_mode_u = info.address_mode_v = info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+            info.max_lod = 1000;
+            PointSampler = SDL_CreateGPUSampler(Device, &info);
+            if (!PointSampler) return fail(std::string("AO point sampler: ") + SDL_GetError());
             ++Creations;
         }
         Program &p = Programs[pass];
@@ -242,7 +253,11 @@ struct SdlPostOcclusion::Impl
         draw.Textures[2] = inputs.Shroud ? inputs.Shroud : White;
         for (unsigned i = 0; i < p.Samplers; ++i) {
             if (!draw.Textures[i] || draw.Textures[i] == destination.Colour) return fail("AO pass resource aliases its output");
-            draw.Samplers[i] = Sampler;
+            // Mali Vulkan faults (GROUP_ERROR_FATAL) when a linear sampler reads R32_FLOAT / R32G32_FLOAT.
+            if (i == 1 || (i == 0 && (id == Blur || id == Upsample)))
+                draw.Samplers[i] = PointSampler;
+            else
+                draw.Samplers[i] = Sampler;
         }
         PostProcessConstants constants = {};
         constants.TexelSize[0] = 1.0f / width; constants.TexelSize[1] = 1.0f / height;
@@ -337,13 +352,14 @@ bool SdlPostOcclusion::Release(SdlGpuFrame &frame)
     s.dispose(s.Targets, false);
     if (s.White) SDL_ReleaseGPUTexture(s.Device, s.White);
     if (s.Sampler) SDL_ReleaseGPUSampler(s.Device, s.Sampler);
+    if (s.PointSampler) SDL_ReleaseGPUSampler(s.Device, s.PointSampler);
     for (auto &p : s.Programs) {
         for (auto *pipeline : p.Pipelines) if (pipeline) SDL_ReleaseGPUGraphicsPipeline(s.Device, pipeline);
         if (p.Shader) SDL_ReleaseGPUShader(s.Device, p.Shader);
         p = {};
     }
     if (s.Vertex) SDL_ReleaseGPUShader(s.Device, s.Vertex);
-    s.White = nullptr; s.Sampler = nullptr; s.Vertex = nullptr; s.Owner = nullptr; s.Device = nullptr;
+    s.White = nullptr; s.Sampler = nullptr; s.PointSampler = nullptr; s.Vertex = nullptr; s.Owner = nullptr; s.Device = nullptr;
     Abandon(); return true;
 }
 const std::string &SdlPostOcclusion::Error() const { return State->LastError; }
@@ -351,7 +367,7 @@ SdlPostOcclusionResources SdlPostOcclusion::Resources() const
 {
     const Impl &s = *State;
     SdlPostOcclusionResources result;
-    result.Textures = s.White != nullptr; result.Shaders = s.Vertex != nullptr; result.Samplers = s.Sampler != nullptr;
+    result.Textures = s.White != nullptr; result.Shaders = s.Vertex != nullptr; result.Samplers = (s.Sampler != nullptr) + (s.PointSampler != nullptr);
     for (auto *texture : s.Targets.World) result.Textures += texture != nullptr;
     for (auto *texture : s.Targets.Copy) result.Textures += texture != nullptr;
     for (const auto &p : s.Programs) {
