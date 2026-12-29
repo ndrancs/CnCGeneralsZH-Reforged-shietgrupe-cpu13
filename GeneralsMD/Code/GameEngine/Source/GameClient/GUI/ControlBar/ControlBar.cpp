@@ -100,6 +100,7 @@
 #include "GameClient/MetaEvent.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/GUICallbacks.h"
+#include "GameClient/TouchUI.h"
 
 #include "GameNetwork/GameInfo.h"
 
@@ -1522,12 +1523,12 @@ void ControlBar::initTalentWindows( GameWindow *root )
 //-------------------------------------------------------------------------------------------------
 /** The powers with the strip for an army with a talent tree, alone for an army without one, which is every
 	* mod's.  The window widens or narrows round its own middle and the powers, its children, keep their
-	* places from its left edge. */
+	* places from its left edge.  The touch page lays the window out itself (GeneralsExpPoints_touchLayout). */
 //-------------------------------------------------------------------------------------------------
 void ControlBar::showTalentPanel( Bool shown )
 {
 	GameWindow *root = m_scienceLayout ? m_scienceLayout->getFirstWindow() : NULL;
-	if( root == NULL || shown == m_talentPanelShown )
+	if( root == NULL || shown == m_talentPanelShown || TouchUI_enabled() )
 		return;
 
 	ICoord2D pos, size;
@@ -1597,11 +1598,13 @@ void ControlBar::populateTalents( Player *player )
 					 || TheGameLogic->getFrame() - m_talentPendingFrame > 2 * LOGICFRAMES_PER_SECOND ) )
 		m_talentPendingRow = -1;
 
+	Int waiting = 0;
 	for( Int row = 0; row < TALENT_VIEW_ROWS; row++ )
 	{
 		const Int a = view.state[ 2 * row ], b = view.state[ 2 * row + 1 ];
 		view.rowState[ row ] = ( a == TALENT_PICKED || b == TALENT_PICKED ) ? TALENT_PICKED
 			: ( ( a == TALENT_WAITING || b == TALENT_WAITING ) ? TALENT_WAITING : TALENT_LOCKED );
+		waiting += view.rowState[ row ] == TALENT_WAITING ? 1 : 0;
 		view.numeral[ row ].format( u"%d", row + 6 );
 		for( Int side = 0; side < 2; side++ )
 		{
@@ -1610,6 +1613,9 @@ void ControlBar::populateTalents( Player *player )
 				win->winEnable( own && view.state[ 2 * row + side ] == TALENT_WAITING && row != m_talentPendingRow );
 		}
 	}
+	view.waitingLine.clear();
+	if( waiting > 0 )
+		view.waitingLine.format( TheGameText->fetch( "GUI:PicksWaiting" ).str(), waiting );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1650,6 +1656,13 @@ Bool ControlBar::drawFadingPurchaseScience( GameWindow *window, Int alpha )
 {
 	if( window == NULL || m_scienceLayout == NULL || window != m_scienceLayout->getFirstWindow() )
 		return FALSE;
+	// the phone's page draws itself whole (GeneralsExpPoints_touchLayout): no fade of the desktop panels
+	if( TouchUI_enabled() && window->winGetDrawFunc() != drawTalentWindow && window->winGetDrawFunc() != NULL )
+	{
+		window->winGetDrawFunc()( window, window->winGetInstanceData() );
+		return TRUE;
+	}
+
 	theTalentAlpha = MAX( 0, MIN( alpha, 255 ) );
 	drawTalentWindow( window, window->winGetInstanceData() );
 	for( GameWindow *child = window->winGetChild(); child; child = child->winGetNext() )
@@ -2242,6 +2255,9 @@ ControlBar::ControlBar( void )
 	m_currentControlBarStage = CONTROL_BAR_STAGE_DEFAULT;
 	m_buildToolTipLayout = NULL;
 	m_showBuildToolTipLayout = FALSE;
+	// Reforged Mobile Classic @port 14/12/2026 the touch hold point (see ControlBar.h)
+	m_touchHoldActive = FALSE;
+	m_touchHoldPoint.x = m_touchHoldPoint.y = 0;
 
 	// Added By Sadullah Nader
 	// initializing vars to zero
@@ -2305,6 +2321,13 @@ ControlBar::ControlBar( void )
 	// removed from multiplayer branch
 		//m_commandMarkers[ i ] = NULL;
 	}
+	// Reforged Mobile Classic @port 13/12/2026 made on the first touch session (initTouchModeButtons)
+	m_touchForceAttackButton = NULL;
+	m_touchWaypointButton = NULL;
+	m_touchMoreButton = NULL;
+	m_touchBackButton = NULL;
+	m_touchOrderPage = FALSE;
+	m_touchOrderPageObj = INVALID_ID;
 
 	for( i = 0; i < MAX_PURCHASE_SCIENCE_RANK_1; i++ )
 		m_sciencePurchaseWindowsRank1[i] = NULL;
@@ -2498,11 +2521,31 @@ static IRegion2D displayHudArea( void )
 	return controlBarArea( (Real)TheDisplay->getWidth(), (Real)TheDisplay->getHeight() );
 }
 
+/** The phone's PC layout draws the bar larger, the owner's "barely tappable" of 2026-12-14: up to
+	* TOUCH_BAR_GROWTH, as far as the HudWidth area's width lets the three pieces grow without meeting
+	* (the bar is HUD_ART_ASPECT wide at 1, so a 16:9 phone keeps 1 and a 20:9 one gets 1.25). */
+static const Real TOUCH_BAR_GROWTH = 1.4f;
+
+static Real touchBarGrowth( const IRegion2D &area, Real dispH )
+{
+	if( TheGlobalData == NULL || !TheGlobalData->m_touchControls || TheGlobalData->m_touchLayout != TOUCH_LAYOUT_PC || dispH <= 0.0f )
+		return 1.0f;
+	const Real room = (Real)area.width() / ( dispH * HUD_ART_ASPECT );
+	return MAX( 1.0f, MIN( TOUCH_BAR_GROWTH, room ) );
+}
+
+Real ControlBarTouchGrowth( void )
+{
+	if( TheDisplay == NULL )
+		return 1.0f;
+	return touchBarGrowth( displayHudArea(), (Real)TheDisplay->getHeight() );
+}
+
 void ControlBarHudPieceTransform( Int panel, Real dispW, Real dispH, Real *sx, Real *sy, Real *originX )
 {
 	// the anchor lands on that fraction of the HudWidth area, the whole screen at Full
 	const IRegion2D area = controlBarArea( dispW, dispH );
-	*sy = dispH / CONTROL_BAR_DESIGN_H;
+	*sy = dispH / CONTROL_BAR_DESIGN_H * touchBarGrowth( area, dispH );
 	*sx = *sy * HUD_ART_ASPECT * CONTROL_BAR_DESIGN_H / CONTROL_BAR_DESIGN_W;
 	*originX = area.lo.x + area.width() * thePanelAnchorFraction[ panel ] - thePanelAnchorDesignX[ panel ] * *sx;
 }
@@ -3764,6 +3807,9 @@ void ControlBar::init( void )
 
 	// TheCommandStore loaded the buttons and sets before the game logic existed; their images are ours
 	postProcessCommands();
+	// Reforged Mobile Classic @port 13/12/2026 the classic bar's touch order buttons, after the
+	// INI's own so their art lookup sees the whole mapped image collection
+	initTouchModeButtons();
 
 	// Init the scheme manager, this will call it's won INI init funciton.
 	m_controlBarSchemeManager = NEW ControlBarSchemeManager;
@@ -4251,6 +4297,8 @@ void ControlBar::reset( void )
 	m_rallyPointDrawableID = INVALID_DRAWABLE_ID;
 	m_standInBuilderID = INVALID_DRAWABLE_ID;
 	m_commandTab = COMMAND_TAB_NONE;
+	m_touchOrderPage = FALSE;
+	m_touchOrderPageObj = INVALID_ID;
 	m_commandTabColumn = 0;
 	// the cells outlive the match: arrow cells get back what they wore before the next one
 	restoreCommandTabArrows();
@@ -4409,6 +4457,25 @@ void ControlBar::update( void )
 		}
 
 
+
+	// Reforged Mobile Classic @port 14/12/2026 A finger held on a command button keeps its
+	// description alive (MYSOREZ).  A press cannot stand in for a hover: the window manager
+	// suppresses tooltips while a button is held, and the popup is DELETED on any frame where
+	// m_showBuildToolTipLayout is false -- a flag cleared at the bottom of this update.  So while
+	// a finger is genuinely held on a button, assert the flag directly, from the hold POINT
+	// re-hit-tested every frame: the bar rebuilds its command windows underneath the finger and
+	// a stored window pointer would silently stop matching.
+	if( m_touchHoldActive && TheInGameUI && !TheInGameUI->areTooltipsDisabled() && TheWindowManager )
+	{
+		GameWindow *held = TheWindowManager->getWindowUnderCursor( m_touchHoldPoint.x, m_touchHoldPoint.y );
+		if( held != NULL && !BitTest( held->winGetStyle(), GWS_PUSH_BUTTON ) )
+			held = held->winPointInChild( m_touchHoldPoint.x, m_touchHoldPoint.y, TRUE );
+		if( held != NULL && BitTest( held->winGetStyle(), GWS_PUSH_BUTTON ) )
+		{
+			showBuildTooltipLayout( held );
+			m_showBuildToolTipLayout = TRUE;
+		}
+	}
 
 	// every other use of m_buildToolTipLayout is null-guarded; this one was not
 	if( m_buildToolTipLayout && !m_buildToolTipLayout->isHidden())
@@ -5932,6 +5999,27 @@ void CommandButton::cacheButtonImage()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Reforged Mobile Classic @port 13/12/2026 Fill in a command button built in code rather than
+	parsed from INI -- see ControlBar::initTouchModeButtons for the ones that exist.
+
+	CHECK_LIKE: the button stays drawn pressed while its mode is on, driven every frame by
+	getCommandAvailability() returning COMMAND_ACTIVE -- the mechanism the game already uses for
+	Overcharge.  OK_FOR_MULTI_SELECT: both modes apply to whatever is selected. */
+//-------------------------------------------------------------------------------------------------
+void CommandButton::initTouchModeButton( GUICommandType command, const char *textLabel,
+																				 const char *descriptionLabel, const char *buttonImageName,
+																				 Bool checkLike )
+{
+	m_command = command;
+	m_options = ( checkLike ? CHECK_LIKE : 0 ) | OK_FOR_MULTI_SELECT;
+	m_textLabel = textLabel;
+	m_descriptionLabel = descriptionLabel;
+	m_buttonImageName = buttonImageName;
+	m_commandButtonBorder = COMMAND_BUTTON_BORDER_ACTION;
+	cacheButtonImage();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** post process step, after all commands and command sets are loaded */
 //-------------------------------------------------------------------------------------------------
 void ControlBar::postProcessCommands( void )
@@ -5942,6 +6030,80 @@ void ControlBar::postProcessCommands( void )
 		// a map.ini's edit of a button is an override hanging off it, not a button in this list
 		for ( Overridable *o = button; o; o = o->friend_getNextOverride() )
 			static_cast<CommandButton *>( o )->cacheButtonImage();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The first of `names` this install has a mapped image for, NULL if none.
+	Reforged Mobile Classic @port 13/12/2026: a button with no picture would keep showing the
+	previous command's art in its slot (setControlCommand only ever sets an image, never clears
+	one), so a touch order button is only made when there is something for it to wear. */
+//-------------------------------------------------------------------------------------------------
+static const char *firstMappedImage( const char *const names[], Int count )
+{
+	if( TheMappedImageCollection == NULL )
+		return NULL;
+	for( Int i = 0; i < count; ++i )
+		if( TheMappedImageCollection->findImageByName( names[ i ] ) != NULL )
+			return names[ i ];
+	return NULL;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Reforged Mobile Classic @port 13/12/2026 The touch order buttons (the reference port's
+	ControlBar::initTouchModeButtons): Ctrl and Alt for a finger.
+
+	Only in a touch session: everywhere else Ctrl and Alt already do this, and the buttons would
+	only take room on the bar.
+
+	The pictures are the game's own.  SNForceAttack is the bar art this fork already draws for
+	Command_ForceAttack (ReforgedForceAttack.ini); SCCAttack, the attack cursor's art, is the
+	fallback.  SSRally is the flag the game puts on a rally point, with the fork's touch rally key
+	as its fallback.  A missing picture means no button, never a button with stale art. */
+//-------------------------------------------------------------------------------------------------
+void ControlBar::initTouchModeButtons()
+{
+	if( !TouchUI_enabled() || TheCommandStore == NULL )
+		return;
+
+	static const char *const forceAttackImages[] = { "SNForceAttack", "SCCAttack" };
+	static const char *const waypointImages[] = { "SSRally", "TouchIconRally" };
+	static const char *const moreImages[] = { "AmericaProTabPageNext", "ChinaProTabPageNext", "GlaProTabPageNext", "SSRally" };
+	static const char *const backImages[] = { "AmericaProTabPagePrev", "ChinaProTabPagePrev", "GlaProTabPagePrev", "SSRally" };
+	const char *forceAttackImage = firstMappedImage( forceAttackImages, ARRAY_SIZE( forceAttackImages ) );
+	const char *waypointImage = firstMappedImage( waypointImages, ARRAY_SIZE( waypointImages ) );
+	const char *moreImage = firstMappedImage( moreImages, ARRAY_SIZE( moreImages ) );
+	const char *backImage = firstMappedImage( backImages, ARRAY_SIZE( backImages ) );
+
+	if( forceAttackImage != NULL )
+	{
+		CommandButton *forceAttack = TheCommandStore->friend_newCommandButton( "Reforged_Command_TouchForceAttack" );
+		forceAttack->initTouchModeButton( GUI_COMMAND_FORCE_ATTACK,
+																			"CONTROLBAR:ForceAttack", "CONTROLBAR:ToolTipForceAttack", forceAttackImage );
+		m_touchForceAttackButton = forceAttack;
+	}
+	else
+		DEBUG_LOG(( "[touchmodes] no force-attack image; no force-attack button\n" ));
+
+	if( waypointImage != NULL )
+	{
+		CommandButton *waypoints = TheCommandStore->friend_newCommandButton( "Reforged_Command_TouchWaypoints" );
+		waypoints->initTouchModeButton( GUI_COMMAND_WAYPOINTS,
+																		"CONTROLBAR:Waypoints", "CONTROLBAR:ToolTipWayPoints", waypointImage );
+		m_touchWaypointButton = waypoints;
+	}
+	else
+		DEBUG_LOG(( "[touchmodes] no waypoint image; no waypoint button\n" ));
+
+	if( moreImage != NULL && backImage != NULL )
+	{
+		CommandButton *more = TheCommandStore->friend_newCommandButton( "Reforged_Command_TouchMore" );
+		more->initTouchModeButton( GUI_COMMAND_NONE, "GUI:Next", "CONTROLBAR:ToolTipForceAttack", moreImage, FALSE );
+		m_touchMoreButton = more;
+
+		CommandButton *back = TheCommandStore->friend_newCommandButton( "Reforged_Command_TouchBack" );
+		back->initTouchModeButton( GUI_COMMAND_NONE, "GUI:Back", "CONTROLBAR:ToolTipForceAttack", backImage, FALSE );
+		m_touchBackButton = back;
 	}
 }
 
@@ -6925,6 +7087,13 @@ void ControlBar::initSpecialPowershortcutBar( Player *player)
 	m_specialPowerLayout = TheWindowManager->winCreateLayout(layoutName);
 	if (m_specialPowerLayout == NULL)
 	{
+		AsciiString fallbackLayout("GenPowersShortcutBarChina.wnd");
+		DEBUG_LOG(("ControlBar::initSpecialPowershortcutBar - no layout '%s', falling back to '%s'\n", layoutName.str(), fallbackLayout.str()));
+		layoutName = fallbackLayout;
+		m_specialPowerLayout = TheWindowManager->winCreateLayout(layoutName);
+	}
+	if (m_specialPowerLayout == NULL)
+	{
 		// the side's GenPowersShortcutBar<side>.wnd is not in this install: no shortcut bar, no crash
 		DEBUG_LOG(("ControlBar::initSpecialPowershortcutBar - no layout '%s', the powers shortcut bar stays empty\n", layoutName.str()));
 		m_currentlyUsedSpecialPowersButtons = 0;
@@ -7218,7 +7387,8 @@ void ControlBar::rearrangeSpecialPowerShortcutGrid( void )
 void ControlBar::powerTrayMetrics( const Image *const *tray, ICoord2D *origin, ICoord2D *cell,
 																	 Int *left, Int *top, Int *foot, Int *bottom )
 {
-	const Real k = TheDisplay->getHeight() / 1080.0f;
+	// grown with the bar on a phone, so it still stands on the general's tab instead of over it
+	const Real k = TheDisplay->getHeight() / 1080.0f * ControlBarTouchGrowth();
 	cell->x = REAL_TO_INT_CEIL( tray[ ControlBarScheme::TRAY_CELL ]->getImageWidth() * k );
 	cell->y = REAL_TO_INT_CEIL( tray[ ControlBarScheme::TRAY_CELL ]->getImageHeight() * k );
 	const Image *edgeLeft = tray[ ControlBarScheme::TRAY_EDGE_LEFT ];

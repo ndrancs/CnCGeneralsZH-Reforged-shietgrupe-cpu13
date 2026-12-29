@@ -391,7 +391,13 @@ public:
 
 	// bleah. shouldn't be const, but is. sue me. (srj)
 	void setFlashCount(Int c) const { LOGIC_CENSUS( CENSUS_CONTROLBAR ); m_flashCount = c; }
-	
+
+	// Reforged Mobile Classic @port 13/12/2026 Fill in a button built in code rather than
+	// parsed from INI -- see ControlBar::initTouchModeButtons for the ones that exist.
+	void initTouchModeButton( GUICommandType command, const char *textLabel,
+														const char *descriptionLabel, const char *buttonImageName,
+														Bool checkLike = TRUE );
+
 	// only for ControlBar!
 	void friend_addToList(CommandButton** list) {	m_next = *list;	*list = this; }
 	void friend_setCommandType(GUICommandType c) { m_command = c; }
@@ -1024,6 +1030,7 @@ public:
 		UnicodeString shortLine[ TALENT_SCIENCE_COUNT ];		///< SCIENCE:<card>Short, the gist beside the name; empty where no language has one
 		UnicodeString numeral[ TALENT_VIEW_ROWS ];
 		UnicodeString caption;
+		UnicodeString waitingLine;												///< the picks still owed, which only the touch page writes out
 	};
 	const TalentView &getTalentView( void ) const { return m_talentView; }
 	Bool isTalentPanelShown( void ) const { return m_talentPanelShown; }
@@ -1268,6 +1275,15 @@ public:
 
 	/// getCommandAvailability for a button on no bar window: the group panel's build tray (GroupPanel.cpp)
 	CommandAvailability getButtonAvailability( const CommandButton *command, Object *obj ) const { return getCommandAvailability( command, obj, NULL ); }
+
+	/// The general's power shortcut window `i` while the powers tray shows it, else NULL: what the
+	/// player owns and may fire, his bought powers and his superweapons, captured ones too
+	/// (populateSpecialPowerShortcut).  The phone's powers radial lists the same buttons.
+	GameWindow *getShownPowerShortcut( Int i ) const;
+
+	/// A press on one of those buttons from elsewhere: the tray button's own processing, which finds the
+	/// holder itself
+	void firePowerCell( GameWindow *cell );
 
 protected:
 	/** The same question asked of a whole multi-selection: a command one of the selected buildings
@@ -1526,6 +1542,21 @@ protected:
 	GameWindow *m_commandWindows[ MAX_COMMANDS_PER_SET ];			///< command window controls for easy access
 	Int m_commandUpgradeRank[ MAX_COMMANDS_PER_SET ];					///< each window's upgradeRank on the bar populateCommand last filled (HotKeyManager::playerButtonKey)
 
+	// Reforged Mobile Classic @port 13/12/2026 Ctrl and Alt for a finger: the touch order
+	// buttons.  Built in code (initTouchModeButtons), never part of a CommandSet from the
+	// game's INI, and placed into free command slots on top of whatever the selection's own
+	// set shows (addTouchOrderButtons).  NULL when the art is missing or this is not a touch
+	// session -- a mouse player has Ctrl and Alt and needs neither.
+	const CommandButton *m_touchForceAttackButton;
+	const CommandButton *m_touchWaypointButton;
+	const CommandButton *m_touchMoreButton;
+	const CommandButton *m_touchBackButton;
+	Bool m_touchOrderPage;								///< TRUE while showing page 2 of overflow touch order buttons
+	ObjectID m_touchOrderPageObj;					///< selection whose overflow page is open; resets on selection change
+	void initTouchModeButtons();
+	Int collectTouchOrderButtons( const CommandButton *out[], Int maxCount ) const;
+	void addTouchOrderButtons( const CommandSet *commandSet, Object *obj );
+
 
 	/** A player upgrade is researched once, so it goes to exactly one of the selected buildings -
 		* and the bar cannot see the queue an earlier click in this same frame just filled, because
@@ -1604,7 +1635,19 @@ protected:
 
 	WindowLayout *m_buildToolTipLayout;										///< The window that will slide on/display tooltips
 	Bool m_showBuildToolTipLayout;											///< every frame we test to see if we aregoing to continue showing this or not.
+	// Reforged Mobile Classic @port 14/12/2026 Where a finger is held on the bar (MYSOREZ's hold
+	// point): the description a long press reads follows the POINT, not a window pointer, because
+	// the bar rebuilds its command windows underneath the finger.
+	ICoord2D m_touchHoldPoint;
+	Bool m_touchHoldActive;
 public:
+	void setTouchHoldPoint( Int x, Int y, Bool held )
+	{
+		m_touchHoldActive = held;
+		m_touchHoldPoint.x = x;
+		m_touchHoldPoint.y = y;
+	}
+	Bool isBuildTooltipLayoutVisible() const;	///< the command description popup is on screen
 	void showBuildTooltipLayout( GameWindow *cmdButton );
 	void hideBuildTooltipLayout( void );
 	void deleteBuildTooltipLayout( void );
@@ -1728,6 +1771,9 @@ extern Bool ControlBarPanelDesignToScreen( Int panel, const IRegion2D *design,
 	* anchor: 800x600 design units to the screen for 'panel' (CB_PANEL_LEFT, _CENTER, _RIGHT). */
 extern void ControlBarHudPieceTransform( Int panel, Real dispW, Real dispH, Real *sx, Real *sy, Real *originX );
 
+/// how much larger than a desktop's the pieces stand on this screen: over 1 only on a wide phone's PC layout
+extern Real ControlBarTouchGrowth( void );
+
 /// which of those pieces a window whose middle is at this design x belongs to
 extern Int ControlBarHudPieceForDesignX( Real designCenterX );
 
@@ -1785,6 +1831,14 @@ void ControlBar_standPowerOnEnd( GameWindow *power );
 
 /** Key Grid's shelf keys back in the scheme's own art (ControlBarKeyGrid.cpp); restoreClassicWindows. */
 void ControlBar_restoreKeyGridKeys( void );
+
+/** One of the touch pieces (Tools/hud_touch_pc.py's TouchP<piece><Side>, the local player's side) drawn
+	* at the screen's dp with its body's top left on (x, y): Android's mode chip draws Apocalypse's Clock
+	* marks with it.  FALSE when the piece is missing. */
+Bool ControlBar_drawTouchPiece( const char *piece, Int x, Int y );
+
+/** The piece's size on this screen, pixels, and its body's origin inside it; FALSE when missing. */
+Bool ControlBar_touchPieceSize( const char *piece, ICoord2D *size, ICoord2D *origin );
 
 /** The vertical power rail's state (W3DPowerDrawV). */
 enum PowerRailState

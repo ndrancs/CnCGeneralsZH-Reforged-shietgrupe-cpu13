@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zh_files_title">OYUN DOSYALARI</string>
+    <string name="zh_files_sub">Bir kerelik · bilgisayarından</string>
+    <string name="zh_step_1">Bilgisayarda launcher\'ı aç</string>
+    <string name="zh_step_2">Telefona aktar\'a bas</string>
+    <string name="zh_step_3">Kodu okut</string>
+    <string name="zh_same_wifi">Telefon ve bilgisayar aynı Wi-Fi\'da</string>
+    <string name="zh_scan">KODU TARA</string>
+    <string name="zh_scanning">Kod aranıyor</string>
+    <string name="zh_no_camera">Kamera izni yok</string>
+    <string name="zh_address">ADRES GİR</string>
+    <string name="zh_address_hint">Kodun altındaki adres</string>
+    <string name="zh_connect">BAĞLAN</string>
+    <string name="zh_folder">KLASÖRDEN AL</string>
+    <string name="zh_grant_file_access">DOSYA ERİŞİMİ VER</string>
+    <string name="zh_pick_generals">Şimdi Generals klasörünü seç</string>
+
+    <string name="zh_receiving">Bilgisayardan alınıyor</string>
+    <string name="zh_copying_folder">Klasörden kopyalanıyor</string>
+    <string name="zh_all_in">Bütün dosyalar telefonda</string>
+    <string name="zh_total">%1$s / %2$s</string>
+    <string name="zh_speed">%1$s MB/sn · %2$s kaldı</string>
+    <string name="zh_seconds">%1$d sn</string>
+    <string name="zh_minutes">%1$d dk</string>
+    <string name="zh_keep_on">Ekranı açık tut, bu Wi-Fi\'da kal</string>
+    <string name="zh_cancel">İPTAL</string>
+    <string name="zh_play">OYNA</string>
+    <string name="zh_retry">TEKRAR</string>
+    <string name="zh_back">GERİ</string>
+
+    <string name="zh_err_connect">Bilgisayara ulaşılamadı. Aynı Wi-Fi mı?</string>
+    <string name="zh_err_token">Kodun süresi doldu. Yeniden tara</string>
+    <string name="zh_err_code">Aktarım kodu değil</string>
+    <string name="zh_err_manifest">Bilgisayar hatalı liste gönderdi</string>
+    <string name="zh_err_check">%1$s doğrulanamadı</string>
+    <string name="zh_err_space">%1$s boş alan gerekli</string>
+    <string name="zh_err_folder">Bu klasörde oyun dosyası yok</string>
+    <string name="zh_err_copy">Kopyalama başarısız</string>
+
+    <string name="zh_crash_title">SON OYUN ÇÖKTÜ</string>
+    <string name="zh_crash_body">Çökme raporu geliştiricilere gönderilsin mi?</string>
+    <string name="zh_send">GÖNDER</string>
+    <string name="zh_dont_send">GÖNDERME</string>
+
+    <string name="zh_update_title">GÜNCELLEME</string>
+    <string name="zh_update_body">%1$s sürümü çıktı · %2$s</string>
+    <string name="zh_update">GÜNCELLE</string>
+    <string name="zh_later">SONRA</string>
+    <string name="zh_downloading">İndiriliyor: %1$s</string>
+    <string name="zh_err_update">Güncelleme başarısız</string>
+    <string name="zh_checking">Denetleniyor</string>
+    <string name="zh_update_searching">Yeni sürüm aranıyor</string>
+    <string name="zh_update_site">Sitede oturum açıp indir, sonra kur</string>
+    <string name="zh_open_site">SİTEYİ AÇ</string>
+
+    <string name="zh_data_title">OYUN VERİSİ</string>
+    <string name="zh_data_checking">Oyun verisi denetleniyor</string>
+    <string name="zh_data_fetching">%1$s verisi indiriliyor</string>
+    <string name="zh_data_done">Oyun verisi güncel</string>
+    <string name="zh_data_needs_net">İlk açılışta oyun verisi için bir kez internet gerekli</string>
+    <string name="zh_data_failed">%1$s inmedi. Buradakiler korunuyor</string>
+    <string name="zh_data_files">DOSYA</string>
+    <string name="zh_play_anyway">YİNE DE OYNA</string>
+
+    <string name="zh_up_to_date">Güncel</string>
+    <string name="zh_offline">İnternet yok</string>
+    <string name="zh_update_out">Yeni sürüm var</string>
+    <string name="zh_online_needs_update">Yeni sürüm gerekli</string>
+    <string name="zh_offline_title">ÇEVRİMDIŞI</string>
+    <string name="zh_offline_modes">Kampanya · Çatışma · Ağ</string>
+    <string name="zh_online_title">ÇEVRİMİÇİ</string>
+    <string name="zh_online_modes">Dereceli · Odalar · Sohbet</string>
+    <string name="zh_start">BAŞLAT</string>
+    <string name="zh_server">SUNUCU</string>
+    <string name="zh_servers_title">SUNUCULAR</string>
+    <string name="zh_servers_asking">Sunucular soruluyor</string>
+    <string name="zh_servers_none">Yanıt veren sunucu yok</string>
+    <string name="zh_server_down">Kapalı</string>
+    <string name="zh_no_answer">Yanıt yok</string>
+    <string name="zh_ping">%1$d ms</string>
+    <plurals name="zh_players">
+        <item quantity="one">%1$d oyuncu</item>
+        <item quantity="other">%1$d oyuncu</item>
+    </plurals>
+
+    <string name="zh_mods_title">MODLAR</string>
+    <string name="zh_mods_choose">MODLAR</string>
+    <string name="zh_mods_empty_hint">Mod klasörlerini veya .big dosyalarını Documents/ZhReforged/Mods içine koyun</string>
+    <string name="zh_mods_none_available">Etkin mod yok · Mods/ içinde %1$d bulundu</string>
+    <string name="zh_mods_active">%1$d etkin: %2$s</string>
+    <string name="zh_mods_empty_body">Henüz mod bulunamadı.\nMod klasörlerini veya .big dosyalarını yukarıdaki Mods klasörüne kopyalayıp bu ekranı yeniden açın.</string>
+    <string name="zh_mods_on">AÇIK</string>
+    <string name="zh_mods_off">KAPALI</string>
+    <string name="zh_mods_clear">TEMİZLE</string>
+
+    <string name="zh_mods_installed_tab">Kurulu</string>
+    <string name="zh_mods_library_tab">Kütüphane</string>
+    <string name="zh_mods_verified">Doğrulanmış</string>
+    <string name="zh_mods_verified_hint">İmzalı katalogdan kuruldu, her dosyası ona göre denetlendi.</string>
+    <string name="zh_mods_catalog_loading">Mod kataloğu okunuyor.</string>
+    <string name="zh_mods_catalog_offline">Mod kataloğu okunamadı. Kurulu modlar yine de çalışır.</string>
+    <string name="zh_mods_catalog_no_key">Bu başlatıcının mod kataloğu anahtarı yok, bu yüzden indirilecek mod önermiyor.</string>
+    <string name="zh_mods_catalog_empty">Katalogda henüz mod yok.</string>
+    <string name="zh_mods_downloading">%1$d%% · %2$s MB/sn · %3$s MB kaldı</string>
+    <string name="zh_mods_installed">Kurulu</string>
+    <string name="zh_mods_not_installed">Kurulu değil</string>
+    <string name="zh_mods_update_available">Güncelleme var</string>
+    <string name="zh_mods_update">%1$s sürümüne güncelle</string>
+    <string name="zh_mods_update_note">%1$s ile alınan kayıtlar ve tekrarlar güncellemeden sonra çalışmaz. Çevrimiçi odalara yalnızca aynı sürümü kullananlar girebilir.</string>
+    <string name="zh_mods_needs">%1$s gerekir</string>
+    <string name="zh_mods_unavailable">Burada indirilemez</string>
+    <string name="zh_mods_open_page">Sayfasını aç</string>
+    <string name="zh_mods_install">Kur</string>
+    <string name="zh_mods_remove">Kaldır</string>
+    <string name="zh_mods_err_game_running">Modları değiştirmeden önce Zero Hour\'u kapatın.</string>
+    <string name="zh_mods_err_mod_in_use">%1$s çalışan oyun tarafından kullanılıyor. Kapatıp yeniden deneyin.</string>
+    <string name="zh_mods_err_mod_unavailable">%1$s burada indirilemez.</string>
+    <string name="zh_mods_err_mod_local_exists">%1$s adlı yerel mod klasörü zaten var.</string>
+    <string name="zh_mods_err_mod_not_in_catalog">%1$s mod kataloğunda yok.</string>
+    <string name="zh_mods_err_mod_not_catalog">%1$s katalogdan kurulmadı.</string>
+    <string name="zh_mods_err_mod_locked">%1$s kullanımda ve taşınamadı. Yeniden deneyin.</string>
+    <string name="zh_mods_err_mod_moved">Site artık %1$s sunmuyor. Kataloğu yenileyip yeniden deneyin.</string>
+    <string name="zh_mods_err_no_space">%1$s boş alan gerekli.</string>
+    <string name="zh_mods_err_download">%1$s indirilemedi. Bağlantıyı denetleyip yeniden deneyin.</string>
+    <string name="zh_mods_err_download_mismatch">%1$s imzalı katalogla eşleşmedi ve silindi.</string>
+    <string name="zh_mods_err_write">%1$s yazılamadı. Boş alanı denetleyip yeniden deneyin.</string>
+    <string name="zh_mods_err_install">Mod kurulamadı: %1$s</string>
+    <string name="zh_mods_err_open_page">Bu mod için açılacak sayfa yok.</string>
+    <string name="zh_mods_err_network">Mod kataloğuna ulaşılamadı.</string>
+
+    <!-- The logs as one zip, shared from the home screen -->
+    <string name="zh_logs_title">TANILAMA</string>
+    <string name="zh_logs_body">Günlükler ve ayarlar tek zip</string>
+    <string name="zh_logs_share">PAYLAŞ</string>
+    <string name="zh_logs_failed">Paylaşılacak günlük yok</string>
+
+    <string name="zh_storage_title">DOSYALARINIZ</string>
+    <string name="zh_storage_body">Oyun verileri, modlar, ayarlar ve kayıtlar Documents/ZhReforged içinde saklanır</string>
+    <string name="zh_storage_grant">İZİN VER</string>
+
+    <string name="zh_credits_title">EMEĞİ GEÇENLER</string>
+    <string name="zh_credits_body">Mobile Classic Android sürümü: shietgrupe-cpu13\nMotor: Zero Hour Reforged (Olcay Seygan) &amp; POSIX portu (İlyas Akın)\nKlasik Dokunmatik kontroller: MYSOREZ (GeneralsZH-Android-Port)\nC&amp;C Generals: Zero Hour (EA) tabanlıdır</string>
+</resources>

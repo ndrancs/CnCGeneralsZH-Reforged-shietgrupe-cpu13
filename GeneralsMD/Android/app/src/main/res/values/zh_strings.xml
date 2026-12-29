@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zh_app_name" translatable="false">ZH Reforged Classic</string>
+
+    <!-- The first-run screen: the game files from the PC launcher, or a folder -->
+    <string name="zh_files_title">GAME FILES</string>
+    <string name="zh_files_sub">Once only · from your PC</string>
+    <string name="zh_step_1">Open the launcher on your PC</string>
+    <string name="zh_step_2">Press Send to phone</string>
+    <string name="zh_step_3">Scan the code</string>
+    <string name="zh_same_wifi">Phone and PC on the same Wi-Fi</string>
+    <string name="zh_scan">SCAN CODE</string>
+    <string name="zh_scanning">Looking for the code</string>
+    <string name="zh_no_camera">No camera access</string>
+    <string name="zh_address">ENTER ADDRESS</string>
+    <string name="zh_address_hint">Address under the code</string>
+    <string name="zh_connect">CONNECT</string>
+    <string name="zh_folder">IMPORT FROM FOLDER</string>
+    <string name="zh_grant_file_access">GRANT FILE ACCESS</string>
+    <string name="zh_pick_generals">Now pick the Generals folder</string>
+
+    <!-- The copy -->
+    <string name="zh_receiving">Receiving from your PC</string>
+    <string name="zh_copying_folder">Copying from the folder</string>
+    <string name="zh_all_in">Every file is on the phone</string>
+    <string name="zh_total">%1$s / %2$s</string>
+    <string name="zh_count" translatable="false">%1$d / %2$d</string>
+    <string name="zh_speed">%1$s MB/s · %2$s left</string>
+    <string name="zh_seconds">%1$d s</string>
+    <string name="zh_minutes">%1$d min</string>
+    <string name="zh_zero_hour" translatable="false">ZERO HOUR</string>
+    <string name="zh_generals" translatable="false">GENERALS</string>
+    <string name="zh_sha" translatable="false">SHA-256</string>
+    <string name="zh_keep_on">Keep the screen on, stay on this Wi-Fi</string>
+    <string name="zh_cancel">CANCEL</string>
+    <string name="zh_play">PLAY</string>
+    <string name="zh_retry">RETRY</string>
+    <string name="zh_back">BACK</string>
+
+    <!-- What went wrong, in a few words -->
+    <string name="zh_err_connect">PC not reached. Same Wi-Fi?</string>
+    <string name="zh_err_token">Code expired. Scan again</string>
+    <string name="zh_err_code">Not a transfer code</string>
+    <string name="zh_err_manifest">PC sent a bad file list</string>
+    <string name="zh_err_check">%1$s failed its check</string>
+    <string name="zh_err_space">Needs %1$s free space</string>
+    <string name="zh_err_folder">No game files in that folder</string>
+    <string name="zh_err_copy">Copy failed</string>
+
+    <!-- The previous run's crash -->
+    <string name="zh_crash_title">LAST GAME CRASHED</string>
+    <string name="zh_crash_body">Send the crash report to the developers?</string>
+    <string name="zh_send">SEND</string>
+    <string name="zh_dont_send">DON\'T SEND</string>
+
+    <!-- A newer APK on the channel -->
+    <string name="zh_update_title">UPDATE</string>
+    <string name="zh_update_body">Version %1$s is out · %2$s</string>
+    <string name="zh_update">UPDATE</string>
+    <string name="zh_later">LATER</string>
+    <string name="zh_downloading">Downloading %1$s</string>
+    <string name="zh_err_update">Update failed</string>
+    <string name="zh_checking">Checking</string>
+    <string name="zh_update_searching">Looking for a new version</string>
+    <string name="zh_update_site">Sign in on the site to download it, then install it</string>
+    <string name="zh_open_site">OPEN SITE</string>
+
+    <!-- The fork's own data, kept to the APK's version from the channel -->
+    <string name="zh_data_title">GAME DATA</string>
+    <string name="zh_data_checking">Checking the game data</string>
+    <string name="zh_data_fetching">Downloading the data of %1$s</string>
+    <string name="zh_data_done">The game data is up to date</string>
+    <string name="zh_data_needs_net">The first start needs the internet once, to fetch the game data</string>
+    <string name="zh_data_failed">%1$s did not come. What is here is kept</string>
+    <string name="zh_data_files">FILES</string>
+    <string name="zh_play_anyway">PLAY ANYWAY</string>
+
+    <!-- Home: play, the update beside it, online on the picked server -->
+    <string name="zh_up_to_date">Up to date</string>
+    <string name="zh_offline">No internet</string>
+    <string name="zh_update_out">New version out</string>
+    <string name="zh_online_needs_update">Needs the new version</string>
+    <string name="zh_offline_title">OFFLINE</string>
+    <string name="zh_offline_modes">Campaign · Skirmish · LAN</string>
+    <string name="zh_online_title">ONLINE</string>
+    <string name="zh_online_modes">Ranked · Rooms · Chat</string>
+    <string name="zh_start">START</string>
+    <string name="zh_server">SERVER</string>
+    <string name="zh_servers_title">SERVERS</string>
+    <string name="zh_servers_asking">Asking the servers</string>
+    <string name="zh_servers_none">No server answered</string>
+    <string name="zh_server_down">Down</string>
+    <string name="zh_no_answer">No answer</string>
+    <string name="zh_ping">%1$d ms</string>
+    <plurals name="zh_players">
+        <item quantity="one">%1$d player</item>
+        <item quantity="other">%1$d players</item>
+    </plurals>
+
+    <!-- Mods picker: toggles mod folders and .big archives inside <root>/Mods/ -->
+    <string name="zh_mods_title">MODS</string>
+    <string name="zh_mods_choose">MODS</string>
+    <string name="zh_mods_empty_hint">Put mod folders or .big files in Documents/ZhReforged/Mods</string>
+    <string name="zh_mods_none_available">None active · %1$d found in Mods/</string>
+    <string name="zh_mods_active">%1$d active: %2$s</string>
+    <string name="zh_mods_empty_body">No mods found yet.\nCopy mod folders or .big archives into the Mods folder shown above, then reopen this screen.</string>
+    <string name="zh_mods_on">ON</string>
+    <string name="zh_mods_off">OFF</string>
+    <string name="zh_mods_clear">CLEAR</string>
+
+    <!-- Signed mod catalog and Library tab -->
+    <string name="zh_mods_installed_tab">Installed</string>
+    <string name="zh_mods_library_tab">Library</string>
+    <string name="zh_mods_verified">Verified</string>
+    <string name="zh_mods_verified_hint">Installed from the signed catalog, every file checked against it.</string>
+    <string name="zh_mods_catalog_loading">Reading the mod catalog.</string>
+    <string name="zh_mods_catalog_offline">The mod catalog could not be read. Installed mods still work.</string>
+    <string name="zh_mods_catalog_no_key">This launcher has no key for the mod catalog, so it offers no mods to download.</string>
+    <string name="zh_mods_catalog_empty">The catalog has no mods yet.</string>
+    <string name="zh_mods_downloading">%1$d%% · %2$s MB/s · %3$s MB left</string>
+    <string name="zh_mods_installed">Installed</string>
+    <string name="zh_mods_not_installed">Not installed</string>
+    <string name="zh_mods_update_available">Update available</string>
+    <string name="zh_mods_update">Update to %1$s</string>
+    <string name="zh_mods_update_note">Saved games and replays from %1$s will not work after the update, and online rooms take only players with the same version.</string>
+    <string name="zh_mods_needs">Needs %1$s</string>
+    <string name="zh_mods_unavailable">Not downloadable here</string>
+    <string name="zh_mods_open_page">Open its page</string>
+    <string name="zh_mods_install">Install</string>
+    <string name="zh_mods_remove">Remove</string>
+    <string name="zh_mods_err_game_running">Close Zero Hour before changing mods.</string>
+    <string name="zh_mods_err_mod_in_use">%1$s is in use by the running game. Close it and try again.</string>
+    <string name="zh_mods_err_mod_unavailable">%1$s is not downloadable here.</string>
+    <string name="zh_mods_err_mod_local_exists">A local mod folder named %1$s already exists.</string>
+    <string name="zh_mods_err_mod_not_in_catalog">%1$s is not in the mod catalog.</string>
+    <string name="zh_mods_err_mod_not_catalog">%1$s was not installed from the catalog.</string>
+    <string name="zh_mods_err_mod_locked">%1$s is in use and could not be moved. Try again.</string>
+    <string name="zh_mods_err_mod_moved">The site no longer has %1$s. Refresh the catalog and try again.</string>
+    <string name="zh_mods_err_no_space">Needs %1$s free space.</string>
+    <string name="zh_mods_err_download">%1$s did not download. Check the connection and try again.</string>
+    <string name="zh_mods_err_download_mismatch">%1$s did not match the signed catalog and was deleted.</string>
+    <string name="zh_mods_err_write">Could not write %1$s. Check the free space and try again.</string>
+    <string name="zh_mods_err_install">The mod could not be installed: %1$s</string>
+    <string name="zh_mods_err_open_page">No page to open for this mod.</string>
+    <string name="zh_mods_err_network">Could not reach the mod catalog.</string>
+
+    <!-- All files access: the game's folder moves into Documents/ZhReforged and survives an uninstall -->
+    <string name="zh_storage_title">YOUR FILES</string>
+    <string name="zh_storage_body">Keep the game data, mods, settings and saves in Documents/ZhReforged</string>
+    <string name="zh_storage_grant">ALLOW</string>
+
+    <!-- The logs as one zip, shared from the home screen -->
+    <string name="zh_logs_title">DIAGNOSTICS</string>
+    <string name="zh_logs_body">Logs and settings as one zip</string>
+    <string name="zh_logs_share">SHARE</string>
+    <string name="zh_logs_failed">No logs to share</string>
+
+    <!-- Credits shown at the bottom of the launcher home screen -->
+    <string name="zh_credits_title">CREDITS</string>
+    <string name="zh_credits_body">Mobile Classic Android fork by shietgrupe-cpu13\nEngine: Zero Hour Reforged by Olcay Seygan &amp; POSIX port by İlyas Akın\nClassic Touch controls: MYSOREZ (GeneralsZH-Android-Port)\nBased on C&amp;C Generals: Zero Hour (EA)</string>
+</resources>

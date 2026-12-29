@@ -1,0 +1,187 @@
+# ZH Reforged Classic (arm64-v8a) Android APK, built on GitHub Actions by build-android.sh.
+#
+#   zerohour-mobile-classic-apk   the signed APK and the overlay folder the phone keeps beside the game data
+#
+# Run it from Actions -> Android build -> Run workflow, or let a push to main that touches the
+# engine start it.
+
+name: Android build
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: Android application id (a test build uses its own, so it sits beside an installed release)
+        type: string
+        default: io.github.olcayseygan.zerohourreforged.mobileclassic
+      apk_name:
+        description: Optional custom APK filename (leave blank for ZeroHourReforged-MobileClassic-v<version>.apk)
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'GeneralsMD/Code/**'
+      - 'GeneralsMD/Android/**'
+      - 'build-android.sh'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZH_ANDROID_APP_ID: ${{ inputs.app_id || 'io.github.olcayseygan.zerohourreforged.mobileclassic' }}
+  ZH_ANDROID_APK_NAME: ${{ inputs.apk_name || '' }}
+  # A versionCode of its own for every run, so a new APK installs over the last one and keeps its
+  # data (build-android.sh adds this to the game's version).
+  ZH_ANDROID_VERSION_CODE: ${{ github.run_number }}
+  ZH_CHANNEL_URL: ${{ vars.ZH_CHANNEL_URL }}
+  ZH_CHANNEL_PUBKEY: ${{ vars.ZH_CHANNEL_PUBKEY }}
+  # Pin CCACHE_DIR explicitly (ccache 4.9 on Ubuntu 24.04 defaults to ~/.cache/ccache, not ~/.ccache),
+  # compress objects for fast cache upload/download, and allow PCH/mtime sloppiness so incremental builds
+  # reuse ~99% of compiled C++ objects.
+  CCACHE_DIR: /tmp/zhr-ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: string:ndk-27.2.12479018
+  CCACHE_NOHASHDIR: 'true'
+  CCACHE_COMPRESS: 'true'
+  CCACHE_COMPRESSLEVEL: '1'
+  CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+  CCACHE_MAXSIZE: 2G
+  ZH_FFMPEG_USE_CACHE: '1'
+  ZH_PREBUILT_LIBMAIN: '1'
+
+jobs:
+  apk:
+    name: Android APK (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Free disk space quickly (only remove heavy unused trees if free space < 25 GB).
+      - name: Room on the runner
+        run: |
+          avail_gb=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+          if [ "${avail_gb:-0}" -lt 25 ]; then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
+              "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images"
+          fi
+          df -h /
+
+      - name: Host tools
+        run: |
+          pkgs=()
+          command -v ninja >/dev/null 2>&1 || pkgs+=(ninja-build)
+          command -v ccache >/dev/null 2>&1 || pkgs+=(ccache)
+          command -v unzip >/dev/null 2>&1 || pkgs+=(unzip)
+          command -v xz >/dev/null 2>&1 || pkgs+=(xz-utils)
+          if [ "${#pkgs[@]}" -gt 0 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+          fi
+
+      # Third-party tarballs/sources fetched by vendor.sh.
+      - uses: actions/cache@v6
+        with:
+          path: /tmp/zhr-vendor
+          key: vendor-${{ hashFiles('GeneralsMD/Code/Tools/vendor.sh') }}
+          restore-keys: vendor-
+
+      # Pre-built FFmpeg 8.1.2 static libs for Android arm64 (~3.5 MB, saves ~2.5 min every run).
+      - uses: actions/cache@v6
+        id: ffmpeg-cache
+        with:
+          path: build-android/cmake/ffmpeg
+          key: ffmpeg-android-8.1.2-v1-${{ hashFiles('GeneralsMD/Code/Tools/ffmpeg-build-posix.sh', 'GeneralsMD/Code/Tools/vendor.sh') }}
+
+      # Pre-built libmain.so for exact C++ source hash: Java/icon/resource-only builds finish in ~1 min!
+      - uses: actions/cache@v6
+        id: libmain-cache
+        with:
+          path: build-android/cmake/libmain.so
+          key: libmain-android-v1-${{ hashFiles('GeneralsMD/Code/**') }}
+
+      # Compiled C/C++ objects (ccache): rolling key with content-independent compiler check.
+      - uses: actions/cache@v6
+        with:
+          path: /tmp/zhr-ccache
+          key: ccache-android-v3-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-android-v3-
+
+      # Gradle caches and wrapper.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('GeneralsMD/Android/**/*.gradle*', 'GeneralsMD/Android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Android NDK and platform
+        run: |
+          need=()
+          [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] || need+=("ndk;27.2.12479018")
+          [ -d "$ANDROID_HOME/platforms/android-35" ] || need+=("platforms;android-35")
+          [ -d "$ANDROID_HOME/build-tools/35.0.0" ] || need+=("build-tools;35.0.0")
+          if [ "${#need[@]}" -gt 0 ]; then
+            sdkmanager=$(command -v sdkmanager || true)
+            if [ -z "$sdkmanager" ]; then sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; fi
+            yes | "$sdkmanager" --licenses > /dev/null || true
+            "$sdkmanager" "${need[@]}"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      # Prepare vendor sources first, then refresh timestamps on any cached FFmpeg static libs
+      # so Ninja sees them as up-to-date relative to the unpacked tarball and skips rebuilding FFmpeg.
+      - name: Vendor sources & FFmpeg cache sync
+        run: |
+          ./GeneralsMD/Code/Tools/vendor.sh --no-art
+          if [ -f build-android/cmake/ffmpeg/lib/libavcodec.a ]; then
+            find build-android/cmake/ffmpeg -type f -exec touch {} +
+            echo "[ci] FFmpeg cache hit: refreshed timestamps to skip rebuild"
+          fi
+
+      # Stable signing key so every APK installs cleanly over the previous one.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ZH_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "no signing key secret: the debug key is used"; exit 0; fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/zh-mobile-classic.jks"
+          {
+            echo "ZH_KEYSTORE_FILE=$RUNNER_TEMP/zh-mobile-classic.jks"
+            echo "ZH_KEYSTORE_PASSWORD=${{ secrets.ZH_KEYSTORE_PASSWORD }}"
+            echo "ZH_KEY_ALIAS=${{ secrets.ZH_KEY_ALIAS }}"
+            echo "ZH_KEY_PASSWORD=${{ secrets.ZH_KEY_PASSWORD }}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        run: |
+          ccache --zero-stats
+          ./build-android.sh
+          ccache -s
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zerohour-mobile-classic-apk
+          path: build-android/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zerohour-mobile-classic-overlay
+          path: build-android/overlay
+          if-no-files-found: error
+          retention-days: 30
