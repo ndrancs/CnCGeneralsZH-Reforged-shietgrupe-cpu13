@@ -1,0 +1,450 @@
+# Public runner for the private CnC Generals ZH Reforged Android repository.
+# The workflow file is public; the source, build logs, APK, overlay and
+# diagnostics live only in shietgrupe-cpu13/CnCGeneralsZH-Reforged-Private.
+#
+# Trigger with scripts/dispatch_private_build.ps1, passing the full 40-hex
+# private commit SHA. Do not put private source changes in this public fork.
+
+name: Private Android build (public runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      private_ref:
+        description: Exact 40-hex commit SHA in CnCGeneralsZH-Reforged-Private
+        required: true
+        type: string
+      app_id:
+        description: Android application id
+        required: false
+        default: io.github.olcayseygan.zerohourreforged.mobileclassic
+        type: string
+      apk_name:
+        description: Optional custom APK file name
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: Optional versionCode suffix (defaults to the public run number)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnczh-private-android
+  cancel-in-progress: false
+
+env:
+  PRIVATE_REPOSITORY: shietgrupe-cpu13/CnCGeneralsZH-Reforged-Private
+  ZH_ANDROID_APP_ID: ${{ inputs.app_id || 'io.github.olcayseygan.zerohourreforged.mobileclassic' }}
+  ZH_ANDROID_APK_NAME: ${{ inputs.apk_name || '' }}
+  ZH_ANDROID_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+  ZH_CHANNEL_URL: ${{ vars.ZH_CHANNEL_URL }}
+  ZH_CHANNEL_PUBKEY: ${{ vars.ZH_CHANNEL_PUBKEY }}
+  ZH_CRASH_REPORT_URL: ${{ vars.ZH_CRASH_REPORT_URL }}
+  CCACHE_DIR: /tmp/zhr-ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: string:ndk-27.2.12479018
+  CCACHE_NOHASHDIR: 'true'
+  CCACHE_COMPRESS: 'true'
+  CCACHE_COMPRESSLEVEL: '1'
+  CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+  CCACHE_MAXSIZE: 2G
+  ZH_FFMPEG_USE_CACHE: '1'
+  ZH_PREBUILT_LIBMAIN: '1'
+
+jobs:
+  apk:
+    if: github.repository == 'shietgrupe-cpu13/CnCGeneralsZH-Reforged'
+    name: Private Android APK (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Check out private source at the pinned revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: shietgrupe-cpu13/CnCGeneralsZH-Reforged-Private
+          ref: ${{ inputs.private_ref }}
+          token: ${{ secrets.CNC_PRIVATE_REPO_TOKEN }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify pinned private revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected='${{ inputs.private_ref }}'
+          if ! [[ "$expected" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'private_ref must be a full 40-character lowercase commit SHA.'
+            exit 1
+          fi
+          actual="$(git rev-parse --verify HEAD)"
+          if [ "$actual" != "$expected" ]; then
+            echo 'Private checkout revision does not match the requested private_ref.'
+            exit 1
+          fi
+          echo "PRIVATE_REVISION=$actual" >> "$GITHUB_ENV"
+
+      - name: Prepare private output directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cnc-private-out"
+          echo "CNC_OUT=$RUNNER_TEMP/cnc-private-out" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Room on the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          avail_gb=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+          if [ "${avail_gb:-0}" -lt 25 ]; then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
+              "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images"
+          fi
+          df -h /
+
+      - name: Host tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkgs=()
+          command -v ninja >/dev/null 2>&1 || pkgs+=(ninja-build)
+          command -v ccache >/dev/null 2>&1 || pkgs+=(ccache)
+          command -v unzip >/dev/null 2>&1 || pkgs+=(unzip)
+          command -v xz >/dev/null 2>&1 || pkgs+=(xz-utils)
+          if [ "${#pkgs[@]}" -gt 0 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+          fi
+
+      - name: Cache vendored sources
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.0
+        with:
+          path: /tmp/zhr-vendor
+          key: vendor-${{ hashFiles('GeneralsMD/Code/Tools/vendor.sh') }}
+          restore-keys: vendor-
+
+      - name: Cache prebuilt FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.0
+        with:
+          path: build-android/cmake/ffmpeg
+          key: ffmpeg-android-8.1.2-v1-${{ hashFiles('GeneralsMD/Code/Tools/ffmpeg-build-posix.sh', 'GeneralsMD/Code/Tools/vendor.sh') }}
+
+      - name: Cache libmain.so for unchanged C++ source
+        id: libmain-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.0
+        with:
+          path: build-android/cmake/libmain.so
+          key: libmain-android-v1-${{ hashFiles('GeneralsMD/Code/**') }}
+
+      - name: Cache compiled objects
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.0
+        with:
+          path: /tmp/zhr-ccache
+          key: ccache-android-v3-${{ inputs.private_ref }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-android-v3-
+
+      - name: Cache Gradle
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('GeneralsMD/Android/**/*.gradle*', 'GeneralsMD/Android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Android NDK and platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          need=()
+          [ -d "$ANDROID_HOME/ndk/27.2.12479018" ] || need+=("ndk;27.2.12479018")
+          [ -d "$ANDROID_HOME/platforms/android-35" ] || need+=("platforms;android-35")
+          [ -d "$ANDROID_HOME/build-tools/35.0.0" ] || need+=("build-tools;35.0.0")
+          if [ "${#need[@]}" -gt 0 ]; then
+            sdkmanager=$(command -v sdkmanager || true)
+            if [ -z "$sdkmanager" ]; then sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; fi
+            yes | "$sdkmanager" --licenses > /dev/null || true
+            "$sdkmanager" "${need[@]}" > "$CNC_OUT/sdkmanager.log" 2>&1
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Fetch vendored sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! ./GeneralsMD/Code/Tools/vendor.sh --no-art > "$CNC_OUT/vendor.log" 2>&1; then
+            echo 'Vendored source fetch failed; private diagnostics will be retained.'
+            exit 1
+          fi
+          if [ -f build-android/cmake/ffmpeg/lib/libavcodec.a ]; then
+            find build-android/cmake/ffmpeg -type f -exec touch {} +
+            echo 'FFmpeg cache hit; timestamps refreshed.'
+          fi
+
+      - name: Signing key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ZH_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ZH_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ZH_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ZH_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo 'No stable signing key secret configured; the Android debug key will be used.'
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/zh-mobile-classic.jks"
+          chmod 600 "$RUNNER_TEMP/zh-mobile-classic.jks"
+          {
+            echo "ZH_KEYSTORE_FILE=$RUNNER_TEMP/zh-mobile-classic.jks"
+            echo "ZH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ZH_KEY_ALIAS=$KEY_ALIAS"
+            echo "ZH_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ccache --zero-stats || true
+          if ! bash ./build-android.sh > "$CNC_OUT/build.log" 2>&1; then
+            echo 'Android build failed; full log retained privately.'
+            exit 1
+          fi
+          ccache -s > "$CNC_OUT/ccache-stats.log" 2>&1 || true
+          echo 'Android build succeeded; full log retained privately.'
+
+      - name: Stage and verify private artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(build-android/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo 'Expected exactly one APK in build-android.'
+            exit 1
+          fi
+          apk="${apks[0]}"
+          apk_name="$(basename "$apk")"
+          cp -f "$apk" "$CNC_OUT/$apk_name"
+          tar -C build-android -czf "$CNC_OUT/overlay.tar.gz" overlay
+
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          if [ -z "$apksigner" ]; then echo 'apksigner is unavailable.'; exit 1; fi
+          "$apksigner" verify --print-certs "$apk" > "$CNC_OUT/apksigner.txt" 2>&1
+          signer_sha256=$(grep -m1 'certificate SHA-256 digest:' "$CNC_OUT/apksigner.txt" | awk '{print $NF}' | tr 'A-F' 'a-f')
+          if ! [[ "$signer_sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'APK signing certificate digest could not be read.'
+            exit 1
+          fi
+
+          aapt="$(dirname "$apksigner")/aapt"
+          if [ ! -x "$aapt" ]; then echo 'aapt is unavailable.'; exit 1; fi
+          "$aapt" dump badging "$apk" > "$CNC_OUT/badging.txt" 2>&1
+          package_name=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$CNC_OUT/badging.txt" | head -n 1)
+          version_code=$(sed -n "s/^package: name='[^']*' versionCode='\([0-9]*\)'.*/\1/p" "$CNC_OUT/badging.txt" | head -n 1)
+          version_name=$(sed -n "s/^package: name='[^']*' versionCode='[0-9]*' versionName='\([^']*\)'.*/\1/p" "$CNC_OUT/badging.txt" | head -n 1)
+          if [ -z "$package_name" ] || ! [[ "$version_code" =~ ^[0-9]+$ ]]; then
+            echo 'APK package name or version code could not be read.'
+            exit 1
+          fi
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          assert 'lib/arm64-v8a/libmain.so' in names, 'ARM64 libmain.so is missing from the APK'
+          assert 'assets/overlay.txt' in names, 'overlay manifest is missing from the APK'
+          PY
+
+          apk_sha256=$(sha256sum "$CNC_OUT/$apk_name" | awk '{print $1}')
+          overlay_sha256=$(sha256sum "$CNC_OUT/overlay.tar.gz" | awk '{print $1}')
+          cp -f "$CNC_OUT/build.log" "$CNC_OUT/android-build.log"
+
+          REPORT_PATH="$CNC_OUT/build-report.json" \
+          PRIVATE_REVISION="$PRIVATE_REVISION" \
+          PUBLIC_REVISION="$GITHUB_SHA" \
+          RUN_ID="$GITHUB_RUN_ID" \
+          RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+          APK_FILE="$apk_name" \
+          APK_SHA256="$apk_sha256" \
+          OVERLAY_SHA256="$overlay_sha256" \
+          PACKAGE_NAME="$package_name" \
+          VERSION_CODE="$version_code" \
+          VERSION_NAME="$version_name" \
+          SIGNER_SHA256="$signer_sha256" \
+          python3 - <<'PY'
+          import json, os
+          report = {
+              'schema': 'cnczh-private-android-build-v1',
+              'private_revision': os.environ['PRIVATE_REVISION'],
+              'public_workflow_revision': os.environ['PUBLIC_REVISION'],
+              'public_run_id': os.environ['RUN_ID'],
+              'public_run_attempt': os.environ['RUN_ATTEMPT'],
+              'package_name': os.environ['PACKAGE_NAME'],
+              'version_code': int(os.environ['VERSION_CODE']),
+              'version_name': os.environ['VERSION_NAME'],
+              'apk_file': os.environ['APK_FILE'],
+              'apk_sha256': os.environ['APK_SHA256'],
+              'overlay_file': 'overlay.tar.gz',
+              'overlay_sha256': os.environ['OVERLAY_SHA256'],
+              'signer_certificate_sha256': os.environ['SIGNER_SHA256'],
+              'build_log': 'android-build.log',
+              'release_assets': [
+                  os.environ['APK_FILE'],
+                  'overlay.tar.gz',
+                  'build-report.json',
+                  'android-build.log',
+              ],
+          }
+          with open(os.environ['REPORT_PATH'], 'w', encoding='utf-8') as f:
+              json.dump(report, f, indent=2, sort_keys=True)
+              f.write('\n')
+          PY
+          echo 'Private build artifacts staged and verified.'
+
+      - name: Publish private release and update rolling nightly
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CNC_PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tag="cnczh-private-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          notes="$CNC_OUT/release-notes.md"
+          cat > "$notes" <<EOF
+          Private CnC Generals ZH Reforged Android build.
+
+          Public runner revision: $GITHUB_SHA
+          Public run: $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT
+          Private revision: $PRIVATE_REVISION
+
+          Build outputs and full logs remain in the private repository only.
+          EOF
+          assets=("$CNC_OUT"/*.apk "$CNC_OUT/overlay.tar.gz" "$CNC_OUT/build-report.json" "$CNC_OUT/android-build.log")
+          gh release create "$tag" "${assets[@]}" \
+            --repo "$PRIVATE_REPOSITORY" --target main --prerelease \
+            --title "CnCZH private build ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
+            --notes-file "$notes" > "$CNC_OUT/release-create.log" 2>&1 || {
+              echo 'Private per-run release creation failed; private diagnostics will be retained.';
+              exit 1;
+            }
+
+          rm -rf "$CNC_OUT/readback"
+          mkdir -p "$CNC_OUT/readback"
+          gh release download "$tag" --repo "$PRIVATE_REPOSITORY" \
+            --pattern '*.apk' --pattern 'build-report.json' --dir "$CNC_OUT/readback" \
+            > "$CNC_OUT/release-readback.log" 2>&1 || {
+              echo 'Private per-run release readback failed.';
+              exit 1;
+            }
+          expected_apk_sha=$(sha256sum "$CNC_OUT"/*.apk | awk '{print $1}')
+          readback_apk_sha=$(sha256sum "$CNC_OUT/readback"/*.apk | awk '{print $1}')
+          if [ "$expected_apk_sha" != "$readback_apk_sha" ]; then
+            echo 'Private per-run release APK checksum mismatch after readback.'
+            exit 1
+          fi
+          echo 'Private per-run release uploaded and readback verified.'
+
+          nightly_safe=1
+          nightly_exists=0
+          if gh release view nightly --repo "$PRIVATE_REPOSITORY" --json assets > "$CNC_OUT/nightly-view.json" 2>/dev/null; then
+            nightly_exists=1
+            rm -rf "$CNC_OUT/nightly-old"
+            mkdir -p "$CNC_OUT/nightly-old"
+            if gh release download nightly --repo "$PRIVATE_REPOSITORY" \
+                --pattern 'build-report.json' --dir "$CNC_OUT/nightly-old" \
+                > "$CNC_OUT/nightly-old-download.log" 2>&1 && [ -f "$CNC_OUT/nightly-old/build-report.json" ]; then
+              if ! python3 - "$CNC_OUT/nightly-old/build-report.json" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import json, sys
+          old = json.load(open(sys.argv[1], encoding='utf-8'))
+          cur_id = int(sys.argv[2]); cur_attempt = int(sys.argv[3])
+          old_id = int(old.get('public_run_id') or 0)
+          old_attempt = int(old.get('public_run_attempt') or 0)
+          newer = old_id > cur_id or (old_id == cur_id and old_attempt > cur_attempt)
+          sys.exit(1 if newer else 0)
+          PY
+              then
+                nightly_safe=0
+              fi
+            fi
+          fi
+          if [ "$nightly_safe" -eq 0 ]; then
+            echo 'A newer build already occupies the rolling nightly; left it unchanged.'
+            exit 0
+          fi
+          if [ "$nightly_exists" -eq 0 ]; then
+            gh release create nightly --repo "$PRIVATE_REPOSITORY" --target "$PRIVATE_REVISION" \
+              --prerelease --title 'Private rolling nightly' \
+              --notes 'Rolling private Android nightly for CnC Generals ZH Reforged. The attached build report records the exact private and public revisions.' \
+              > "$CNC_OUT/nightly-create.log" 2>&1 || {
+                echo 'Rolling nightly release creation failed.';
+                exit 1;
+              }
+          else
+            gh release view nightly --repo "$PRIVATE_REPOSITORY" --json assets \
+              --jq '.assets[].name' > "$CNC_OUT/nightly-assets.txt"
+            while IFS= read -r old_asset; do
+              if [ -n "$old_asset" ]; then
+                gh release delete-asset nightly "$old_asset" --repo "$PRIVATE_REPOSITORY" --yes \
+                  > /dev/null 2>&1 || true
+              fi
+            done < "$CNC_OUT/nightly-assets.txt"
+          fi
+          gh release upload nightly "${assets[@]}" --repo "$PRIVATE_REPOSITORY" --clobber \
+            > "$CNC_OUT/nightly-upload.log" 2>&1 || {
+              echo 'Rolling nightly asset upload failed.';
+              exit 1;
+            }
+          rm -rf "$CNC_OUT/nightly-readback"
+          mkdir -p "$CNC_OUT/nightly-readback"
+          gh release download nightly --repo "$PRIVATE_REPOSITORY" \
+            --pattern '*.apk' --pattern 'build-report.json' --dir "$CNC_OUT/nightly-readback" \
+            > "$CNC_OUT/nightly-readback.log" 2>&1 || {
+              echo 'Rolling nightly readback failed.';
+              exit 1;
+            }
+          nightly_readback_sha=$(sha256sum "$CNC_OUT/nightly-readback"/*.apk | awk '{print $1}')
+          if [ "$expected_apk_sha" != "$nightly_readback_sha" ]; then
+            echo 'Rolling nightly APK checksum mismatch after readback.'
+            exit 1;
+          fi
+          echo 'Rolling nightly updated and readback verified.'
+
+      - name: Remove temporary Android signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/zh-mobile-classic.jks"
+
+      - name: Preserve private failure diagnostics
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.CNC_PRIVATE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${CNC_OUT:-$RUNNER_TEMP/cnc-private-out}"
+          out="${CNC_OUT:-$RUNNER_TEMP/cnc-private-out}"
+          echo "Workflow failed for public run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}." > "$out/failure.txt"
+          tar -C "$out" -czf "$RUNNER_TEMP/cnc-private-failure-diagnostics.tar.gz" .
+          tag="cnczh-failure-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "$RUNNER_TEMP/cnc-private-failure-diagnostics.tar.gz" \
+            --repo "$PRIVATE_REPOSITORY" --target main --draft --prerelease \
+            --title "CnCZH private CI diagnostics ${GITHUB_RUN_ID}" \
+            --notes 'Restricted private build logs and diagnostics.' \
+            > "$RUNNER_TEMP/cnc-failure-release.log" 2>&1 || {
+              echo 'Could not publish private failure diagnostics.';
+              exit 1;
+            }
+          echo 'Private failure diagnostics retained in the private repository.'
