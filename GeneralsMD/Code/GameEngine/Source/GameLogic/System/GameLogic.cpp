@@ -2795,6 +2795,9 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 	if( !isInShellGame() && !m_loadingWithoutScreen )
 	{
 		LoadScreen::setStepRange( LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS, LOAD_PROGRESS_POST_PRELOAD_ASSETS );
+#ifdef __ANDROID__
+		TheGameClient->preloadAssets( TheGlobalData->m_timeOfDay );
+#else
 		if (TheGlobalData->m_preloadEverything)
 		{
 			for (Int td = TIME_OF_DAY_FIRST; td < TIME_OF_DAY_COUNT; ++td)
@@ -2804,6 +2807,7 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 		{
 			TheGameClient->preloadAssets( TheGlobalData->m_timeOfDay );
 		}
+#endif
 	}
 
 	//put this here somewhat randomly.

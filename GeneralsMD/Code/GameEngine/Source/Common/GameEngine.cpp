@@ -345,17 +345,89 @@ static void checksumFileContents( XferCRC &xferCRC, const char *path )
 /** A mod's own models place its units' fire points, turret pivots and docks as retail's do, so two
 	* machines with the same mod INIs and different mod models (an art-only update of the mod) would join and
 	* split on the first shot.  Each mod's models go in whole, under the M<n>~ name that reaches its copy. */
+static AsciiString modelChecksumCacheHeader( void );
+
 static void checksumModModels( XferCRC &xferCRC )
 {
-	for (Int mod = 0; TheGlobalData->m_modFactions && mod < (Int)TheGlobalData->m_mods.size(); ++mod)
+	if (!TheGlobalData->m_modFactions || TheGlobalData->m_mods.empty())
+		return;
+
+	const UnsignedInt inCRC = xferCRC.getCRC();
+	std::vector<FilenameList> modModels( TheGlobalData->m_mods.size() );
+	std::map<std::string, FileInfo> sourceFiles;
+	Bool allSourcesKnown = TRUE;
+	CRC fpCRC;
+	fpCRC.computeCRC( &inCRC, (Int)sizeof( inCRC ) );
+
+	for (Int mod = 0; mod < (Int)TheGlobalData->m_mods.size(); ++mod)
 	{
-		FilenameList models;
+		const AsciiString &modPath = TheGlobalData->m_mods[mod];
+		fpCRC.computeCRC( modPath.str(), modPath.getLength() + 1 );
 		TheFileSystem->setFocus( mod );
-		TheFileSystem->getFileListInDirectory( AsciiString( "Art\\W3D\\" ), AsciiString( "*.w3d" ), models, TRUE );
+		TheFileSystem->getFileListInDirectory( AsciiString( "Art\\W3D\\" ), AsciiString( "*.w3d" ), modModels[mod], TRUE );
+		for (FilenameListIter it = modModels[mod].begin(); it != modModels[mod].end(); ++it)
+		{
+			fpCRC.computeCRC( it->str(), it->getLength() + 1 );
+			const Bool loose = TheLocalFileSystem->doesFileExist( it->str() );
+			AsciiString source = loose ? *it : TheArchiveFileSystem->getArchiveFilenameForFile( *it );
+			if (source.isEmpty())
+			{
+				allSourcesKnown = FALSE;
+				continue;
+			}
+			std::string key( source.str() );
+			if (sourceFiles.find( key ) == sourceFiles.end())
+			{
+				FileInfo info;
+				if (TheLocalFileSystem->getFileInfo( source, &info ))
+					sourceFiles[key] = info;
+				else
+					allSourcesKnown = FALSE;
+			}
+		}
 		TheFileSystem->setFocus( FILE_FOCUS_ALL );
-		// ponytail: whole files read at every start (ShockWave's 124 MB archive); the model cache of
-		// checksumModels if a mod's start gets slow
-		for (FilenameListIter it = models.begin(); it != models.end(); ++it)
+	}
+	for (std::map<std::string, FileInfo>::const_iterator it = sourceFiles.begin(); it != sourceFiles.end(); ++it)
+	{
+		fpCRC.computeCRC( it->first.c_str(), (Int)it->first.size() + 1 );
+		fpCRC.computeCRC( &it->second.sizeHigh, (Int)sizeof( it->second.sizeHigh ) );
+		fpCRC.computeCRC( &it->second.sizeLow, (Int)sizeof( it->second.sizeLow ) );
+		fpCRC.computeCRC( &it->second.timestampHigh, (Int)sizeof( it->second.timestampHigh ) );
+		fpCRC.computeCRC( &it->second.timestampLow, (Int)sizeof( it->second.timestampLow ) );
+	}
+	const UnsignedInt fingerprint = fpCRC.get();
+
+	AsciiString cachePath = TheGlobalData->getPath_UserData();
+	cachePath.concat( "ModModelCrcCache.txt" );
+	if (allSourcesKnown)
+	{
+		FILE *cacheFile = zh_fopen( cachePath.str(), "r" );
+		if (cacheFile != NULL)
+		{
+			char headerBuf[256];
+			AsciiString header;
+			if (fgets( headerBuf, sizeof( headerBuf ), cacheFile ))
+			{
+				header = headerBuf;
+				header.trim();
+			}
+			UnsignedInt cachedIn = 0, cachedFp = 0, cachedOut = 0;
+			const Bool matched = (header == modelChecksumCacheHeader())
+				&& fscanf( cacheFile, "%x %x %x", &cachedIn, &cachedFp, &cachedOut ) == 3
+				&& cachedIn == inCRC && cachedFp == fingerprint;
+			fclose( cacheFile );
+			if (matched)
+			{
+				xferCRC.setCRC( cachedOut );
+				DEBUG_LOG(( "MODNS mod model CRC cache hit (0x%08X -> 0x%08X)\n", inCRC, cachedOut ));
+				return;
+			}
+		}
+	}
+
+	for (Int mod = 0; mod < (Int)TheGlobalData->m_mods.size(); ++mod)
+	{
+		for (FilenameListIter it = modModels[mod].begin(); it != modModels[mod].end(); ++it)
 		{
 			const char *path = it->str();
 			const char *name = strrchr( path, '\\' ) ? strrchr( path, '\\' ) + 1 : path;
@@ -365,7 +437,26 @@ static void checksumModModels( XferCRC &xferCRC )
 			prefixed.concat( modName );
 			checksumFileContents( xferCRC, prefixed.str() );
 		}
-		DEBUG_LOG(("MODNS M%d~ models in the INI CRC: %d\n", mod + 1, (Int)models.size()));
+		DEBUG_LOG(("MODNS M%d~ models in the INI CRC: %d\n", mod + 1, (Int)modModels[mod].size()));
+	}
+
+	if (allSourcesKnown)
+	{
+		AsciiString scratchPath;
+#if defined(_WIN32)
+		scratchPath.format( "%s.%u", cachePath.str(), (UnsignedInt)GetCurrentProcessId() );
+#else
+		scratchPath.format( "%s.%u", cachePath.str(), (UnsignedInt)getpid() );
+#endif
+		FILE *cacheFile = zh_fopen( scratchPath.str(), "w" );
+		if (cacheFile != NULL)
+		{
+			fprintf( cacheFile, "%s\n%08X %08X %08X\n",
+				modelChecksumCacheHeader().str(), inCRC, fingerprint, xferCRC.getCRC() );
+			fclose( cacheFile );
+			if (!TheLocalFileSystem->moveFileReplacing( scratchPath.str(), cachePath.str() ))
+				TheLocalFileSystem->deleteFile( scratchPath.str() );
+		}
 	}
 }
 

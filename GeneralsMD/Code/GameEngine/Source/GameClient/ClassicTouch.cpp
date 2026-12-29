@@ -32,6 +32,7 @@
 #include "Common/MessageStream.h"
 #include "Common/OptionsCatalog.h"
 #include "GameClient/ClassicTouch.h"
+#include "GameClient/Display.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
@@ -183,6 +184,11 @@ struct TouchState
 	// rows), and when it last advanced.
 	Real listMomentumY;
 	UnsignedInt listMomentumLastMs;
+	// Second finger battlefield pan while finger1 holds a UI button (e.g. Guard).
+	Bool uiSecondPan;
+	Real uiPanLastX, uiPanLastY;
+	// Edge-scroll timer while finger1 drags an armed command (TARGETING).
+	UnsignedInt targetEdgeLastMs;
 
 	TouchState()
 	{
@@ -216,6 +222,9 @@ struct TouchState
 		listScrollCarry = 0.0f;
 		listMomentumY = 0.0f;
 		listMomentumLastMs = 0;
+		uiSecondPan = FALSE;
+		uiPanLastX = uiPanLastY = 0.0f;
+		targetEdgeLastMs = 0;
 	}
 };
 
@@ -561,6 +570,8 @@ void handleFingerDown( Int64 fingerID, Int px, Int py )
 		{
 			s_touch.finger1 = fingerID;
 			s_touch.phase = TouchState::UI_PRESS;
+			s_touch.uiSecondPan = FALSE;
+			s_touch.finger2 = 0;
 			s_touch.downX = s_touch.lastX = px;
 			s_touch.downY = s_touch.lastY = py;
 			s_touch.downTicks = Clock_Milliseconds();
@@ -598,6 +609,7 @@ void handleFingerDown( Int64 fingerID, Int px, Int py )
 		{
 			s_touch.finger1 = fingerID;
 			s_touch.phase = TouchState::TARGETING;
+			s_touch.targetEdgeLastMs = Clock_Milliseconds();
 			s_touch.downX = s_touch.lastX = px;
 			s_touch.downY = s_touch.lastY = py;
 			s_touch.downTicks = Clock_Milliseconds();
@@ -630,6 +642,18 @@ void handleFingerDown( Int64 fingerID, Int px, Int py )
 		                          !TheGameLogic->isInShellGame() );
 		if( !inRealGame )
 			pushMousePosition( px, py );
+	}
+	else if( s_touch.phase == TouchState::UI_PRESS )
+	{
+		// Allow a second finger on the battlefield to pan the camera while holding a UI button
+		// (e.g. Guard) without cancelling finger1's press.
+		if( !s_touch.uiSecondPan && fingerID != s_touch.finger1 && !touchPointBelongsToUi( px, py ) )
+		{
+			s_touch.finger2 = fingerID;
+			s_touch.uiSecondPan = TRUE;
+			s_touch.f2px = s_touch.uiPanLastX = (Real)px;
+			s_touch.f2py = s_touch.uiPanLastY = (Real)py;
+		}
 	}
 	else if( s_touch.phase == TouchState::PENDING || s_touch.phase == TouchState::PANNING ||
 	         s_touch.phase == TouchState::TARGETING )
@@ -708,6 +732,12 @@ void handleFingerMotion( Int64 fingerID, Int px, Int py, UnsignedInt timestampMs
 	{
 		s_touch.f2px = (Real)px;
 		s_touch.f2py = (Real)py;
+	}
+	else if( s_touch.phase == TouchState::UI_PRESS && s_touch.uiSecondPan && fingerID == s_touch.finger2 )
+	{
+		s_touch.f2px = (Real)px;
+		s_touch.f2py = (Real)py;
+		return;
 	}
 	else
 	{
@@ -828,6 +858,12 @@ void handleFingerMotion( Int64 fingerID, Int px, Int py, UnsignedInt timestampMs
 
 void handleFingerUp( Int64 fingerID, Bool canceled, Int px, Int py, UnsignedInt timestampMs )
 {
+	if( s_touch.phase == TouchState::UI_PRESS && s_touch.uiSecondPan && fingerID == s_touch.finger2 )
+	{
+		s_touch.uiSecondPan = FALSE;
+		s_touch.finger2 = 0;
+		return;
+	}
 	if( fingerID != s_touch.finger1 &&
 	    !( s_touch.phase == TouchState::TWOFINGER && fingerID == s_touch.finger2 ) )
 		return;
@@ -1140,6 +1176,8 @@ void handleFingerUp( Int64 fingerID, Bool canceled, Int px, Int py, UnsignedInt 
 				pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, s_touch.downX, s_touch.downY );
 			}
 			s_touch.deferredPress = FALSE;
+			s_touch.uiSecondPan = FALSE;
+			s_touch.finger2 = 0;
 
 			pushPointerGone();
 			TouchInput::reportUiHold( 0, 0, FALSE );
@@ -1223,6 +1261,48 @@ void ClassicTouch_perFrame( void )
 		applyCameraPan( s_touch.panLastPxX, s_touch.panLastPxY, (Real)s_touch.lastX, (Real)s_touch.lastY );
 		s_touch.panLastPxX = (Real)s_touch.lastX;
 		s_touch.panLastPxY = (Real)s_touch.lastY;
+	}
+	else if( s_touch.phase == TouchState::UI_PRESS && s_touch.uiSecondPan )
+	{
+		applyCameraPan( s_touch.uiPanLastX, s_touch.uiPanLastY, s_touch.f2px, s_touch.f2py );
+		s_touch.uiPanLastX = s_touch.f2px;
+		s_touch.uiPanLastY = s_touch.f2py;
+	}
+	else if( s_touch.phase == TouchState::TARGETING && TheDisplay != NULL )
+	{
+		const UnsignedInt nowMs = Clock_Milliseconds();
+		Real dt = (Real)(UnsignedInt)( nowMs - s_touch.targetEdgeLastMs ) * 0.001f;
+		s_touch.targetEdgeLastMs = nowMs;
+		if( dt > 0.05f )
+			dt = 0.05f;
+		const Real vw = (Real)TheDisplay->getWidth();
+		const Real vh = (Real)TheDisplay->getHeight();
+		if( vw > 0.0f && vh > 0.0f && dt > 0.0f )
+		{
+			const Real marginX = vw * 0.08f;
+			const Real marginY = vh * 0.08f;
+			const Real fx = (Real)s_touch.lastX;
+			const Real fy = (Real)s_touch.lastY;
+			Real dirX = 0.0f, dirY = 0.0f;
+			if( fx < marginX )
+				dirX = -( marginX - fx ) / marginX;
+			else if( fx > vw - marginX )
+				dirX = ( fx - ( vw - marginX ) ) / marginX;
+			if( fy < marginY )
+				dirY = -( marginY - fy ) / marginY;
+			else if( fy > vh - marginY )
+				dirY = ( fy - ( vh - marginY ) ) / marginY;
+			if( dirX != 0.0f || dirY != 0.0f )
+			{
+				const Real scrollPxPerSec = 650.0f;
+				const Real cx = vw * 0.5f;
+				const Real cy = vh * 0.5f;
+				applyCameraPan( cx, cy, cx - dirX * scrollPxPerSec * dt, cy - dirY * scrollPxPerSec * dt );
+				if( TheInGameUI != NULL )
+					TheInGameUI->setTouchAimPoint( s_touch.lastX, s_touch.lastY,
+						TouchInput::armedTargetValid( s_touch.lastX, s_touch.lastY ) );
+			}
+		}
 	}
 	else if( s_touch.phase == TouchState::TWOFINGER )
 	{

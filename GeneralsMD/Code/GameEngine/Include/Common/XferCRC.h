@@ -59,6 +59,7 @@ public:
 
 	// Xfer CRC methods
 	virtual UnsignedInt getCRC( void );										///< get computed CRC in network byte order
+	void setCRC( UnsignedInt crc ) { m_crc = crc; }
 
 protected:
 
