@@ -93,6 +93,41 @@
     <string name="zh_mods_off">KAPALI</string>
     <string name="zh_mods_clear">TEMİZLE</string>
 
+    <string name="zh_mods_installed_tab">Kurulu</string>
+    <string name="zh_mods_library_tab">Kütüphane</string>
+    <string name="zh_mods_verified">Doğrulanmış</string>
+    <string name="zh_mods_verified_hint">İmzalı katalogdan kuruldu, her dosyası ona göre denetlendi.</string>
+    <string name="zh_mods_catalog_loading">Mod kataloğu okunuyor.</string>
+    <string name="zh_mods_catalog_offline">Mod kataloğu okunamadı. Kurulu modlar yine de çalışır.</string>
+    <string name="zh_mods_catalog_no_key">Bu başlatıcının mod kataloğu anahtarı yok, bu yüzden indirilecek mod önermiyor.</string>
+    <string name="zh_mods_catalog_empty">Katalogda henüz mod yok.</string>
+    <string name="zh_mods_downloading">%1$d%% · %2$s MB/sn · %3$s MB kaldı</string>
+    <string name="zh_mods_installed">Kurulu</string>
+    <string name="zh_mods_not_installed">Kurulu değil</string>
+    <string name="zh_mods_update_available">Güncelleme var</string>
+    <string name="zh_mods_update">%1$s sürümüne güncelle</string>
+    <string name="zh_mods_update_note">%1$s ile alınan kayıtlar ve tekrarlar güncellemeden sonra çalışmaz. Çevrimiçi odalara yalnızca aynı sürümü kullananlar girebilir.</string>
+    <string name="zh_mods_needs">%1$s gerekir</string>
+    <string name="zh_mods_unavailable">Burada indirilemez</string>
+    <string name="zh_mods_open_page">Sayfasını aç</string>
+    <string name="zh_mods_install">Kur</string>
+    <string name="zh_mods_remove">Kaldır</string>
+    <string name="zh_mods_err_game_running">Modları değiştirmeden önce Zero Hour\'u kapatın.</string>
+    <string name="zh_mods_err_mod_in_use">%1$s çalışan oyun tarafından kullanılıyor. Kapatıp yeniden deneyin.</string>
+    <string name="zh_mods_err_mod_unavailable">%1$s burada indirilemez.</string>
+    <string name="zh_mods_err_mod_local_exists">%1$s adlı yerel mod klasörü zaten var.</string>
+    <string name="zh_mods_err_mod_not_in_catalog">%1$s mod kataloğunda yok.</string>
+    <string name="zh_mods_err_mod_not_catalog">%1$s katalogdan kurulmadı.</string>
+    <string name="zh_mods_err_mod_locked">%1$s kullanımda ve taşınamadı. Yeniden deneyin.</string>
+    <string name="zh_mods_err_mod_moved">Site artık %1$s sunmuyor. Kataloğu yenileyip yeniden deneyin.</string>
+    <string name="zh_mods_err_no_space">%1$s boş alan gerekli.</string>
+    <string name="zh_mods_err_download">%1$s indirilemedi. Bağlantıyı denetleyip yeniden deneyin.</string>
+    <string name="zh_mods_err_download_mismatch">%1$s imzalı katalogla eşleşmedi ve silindi.</string>
+    <string name="zh_mods_err_write">%1$s yazılamadı. Boş alanı denetleyip yeniden deneyin.</string>
+    <string name="zh_mods_err_install">Mod kurulamadı: %1$s</string>
+    <string name="zh_mods_err_open_page">Bu mod için açılacak sayfa yok.</string>
+    <string name="zh_mods_err_network">Mod kataloğuna ulaşılamadı.</string>
+
     <!-- The logs as one zip, shared from the home screen -->
     <string name="zh_logs_title">TANILAMA</string>
     <string name="zh_logs_body">Günlükler ve ayarlar tek zip</string>

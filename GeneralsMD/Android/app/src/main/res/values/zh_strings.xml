@@ -107,6 +107,42 @@
     <string name="zh_mods_off">OFF</string>
     <string name="zh_mods_clear">CLEAR</string>
 
+    <!-- Signed mod catalog and Library tab -->
+    <string name="zh_mods_installed_tab">Installed</string>
+    <string name="zh_mods_library_tab">Library</string>
+    <string name="zh_mods_verified">Verified</string>
+    <string name="zh_mods_verified_hint">Installed from the signed catalog, every file checked against it.</string>
+    <string name="zh_mods_catalog_loading">Reading the mod catalog.</string>
+    <string name="zh_mods_catalog_offline">The mod catalog could not be read. Installed mods still work.</string>
+    <string name="zh_mods_catalog_no_key">This launcher has no key for the mod catalog, so it offers no mods to download.</string>
+    <string name="zh_mods_catalog_empty">The catalog has no mods yet.</string>
+    <string name="zh_mods_downloading">%1$d%% · %2$s MB/s · %3$s MB left</string>
+    <string name="zh_mods_installed">Installed</string>
+    <string name="zh_mods_not_installed">Not installed</string>
+    <string name="zh_mods_update_available">Update available</string>
+    <string name="zh_mods_update">Update to %1$s</string>
+    <string name="zh_mods_update_note">Saved games and replays from %1$s will not work after the update, and online rooms take only players with the same version.</string>
+    <string name="zh_mods_needs">Needs %1$s</string>
+    <string name="zh_mods_unavailable">Not downloadable here</string>
+    <string name="zh_mods_open_page">Open its page</string>
+    <string name="zh_mods_install">Install</string>
+    <string name="zh_mods_remove">Remove</string>
+    <string name="zh_mods_err_game_running">Close Zero Hour before changing mods.</string>
+    <string name="zh_mods_err_mod_in_use">%1$s is in use by the running game. Close it and try again.</string>
+    <string name="zh_mods_err_mod_unavailable">%1$s is not downloadable here.</string>
+    <string name="zh_mods_err_mod_local_exists">A local mod folder named %1$s already exists.</string>
+    <string name="zh_mods_err_mod_not_in_catalog">%1$s is not in the mod catalog.</string>
+    <string name="zh_mods_err_mod_not_catalog">%1$s was not installed from the catalog.</string>
+    <string name="zh_mods_err_mod_locked">%1$s is in use and could not be moved. Try again.</string>
+    <string name="zh_mods_err_mod_moved">The site no longer has %1$s. Refresh the catalog and try again.</string>
+    <string name="zh_mods_err_no_space">Needs %1$s free space.</string>
+    <string name="zh_mods_err_download">%1$s did not download. Check the connection and try again.</string>
+    <string name="zh_mods_err_download_mismatch">%1$s did not match the signed catalog and was deleted.</string>
+    <string name="zh_mods_err_write">Could not write %1$s. Check the free space and try again.</string>
+    <string name="zh_mods_err_install">The mod could not be installed: %1$s</string>
+    <string name="zh_mods_err_open_page">No page to open for this mod.</string>
+    <string name="zh_mods_err_network">Could not reach the mod catalog.</string>
+
     <!-- All files access: the game's folder moves into Documents/ZhReforged and survives an uninstall -->
     <string name="zh_storage_title">YOUR FILES</string>
     <string name="zh_storage_body">Keep the game data, mods, settings and saves in Documents/ZhReforged</string>

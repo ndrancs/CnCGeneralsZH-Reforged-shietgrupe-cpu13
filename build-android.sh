@@ -20,9 +20,11 @@
 #                                       (launcher/update.js); with neither the check is off
 #   ZH_CRASH_REPORT_URL                 where the APK sends a crash report the player agreed to send; else the
 #                                       launcher checkout's (launcher/main.js); with neither it sends nothing
+#   ZH_MODS_URL, ZH_MODS_PUBKEY         optional override for the signed mod catalog address and its base64
+#                                       Ed25519 public key; else the public defaults in ModCatalog.java
 #
-# This repository is public and names none of the three: they reach Gradle as -P values, and from there only
-# generated resources in the build tree.
+# This repository is public and names none of the three channel values: they reach Gradle as -P values, and
+# from there only generated resources in the build tree.
 #
 # The result is <build>/ZeroHourReforged.apk, and <build>/overlay is the fork's data, which goes on the
 # phone beside the game's own files (GeneralsMD/Android/app/src/main/java/.../ZeroHourActivity.java has
@@ -106,6 +108,8 @@ LAUNCHER="$ROOT/../launcher"
 CHANNEL_URL="${ZH_CHANNEL_URL:-}"
 CHANNEL_PUBKEY="${ZH_CHANNEL_PUBKEY:-}"
 CRASH_URL="${ZH_CRASH_REPORT_URL:-}"
+MODS_URL="${ZH_MODS_URL:-}"
+MODS_PUBKEY="${ZH_MODS_PUBKEY:-}"
 if [ -z "$CHANNEL_URL" ] && [ -e "$LAUNCHER/update.js" ]; then
   CHANNEL_URL=$(sed -n "s/^const CHANNEL_URL = '\([^']*\)'.*/\1/p" "$LAUNCHER/update.js" | tr -d '\r' | head -n 1)
 fi
@@ -123,12 +127,14 @@ channel_args=()
 if [ -n "$CHANNEL_URL" ]; then channel_args+=("-PzhChannelUrl=$CHANNEL_URL"); fi
 if [ -n "$CHANNEL_PUBKEY" ]; then channel_args+=("-PzhChannelPubkey=$CHANNEL_PUBKEY"); fi
 if [ -n "$CRASH_URL" ]; then channel_args+=("-PzhCrashUrl=$CRASH_URL"); fi
+if [ -n "$MODS_URL" ]; then channel_args+=("-PzhModsUrl=$MODS_URL"); fi
+if [ -n "$MODS_PUBKEY" ]; then channel_args+=("-PzhModsPubkey=$MODS_PUBKEY"); fi
 
 echo "[android] sdk:    $SDK"
 echo "[android] ndk:    $NDK ($NDK_VERSION)"
 echo "[android] cmake:  $CMAKE"
 echo "[android] config: $CONFIG, arm64-v8a, android-$API, package $APP_ID, version $VERSION_NAME ($VERSION_CODE)"
-echo "[android] online servers: $([ -n "$CHANNEL_URL" ] && echo on || echo off), update check: $([ -n "$CHANNEL_URL" ] && [ -n "$CHANNEL_PUBKEY" ] && echo on || echo off), crash report: $([ -n "$CRASH_URL" ] && echo on || echo off)"
+echo "[android] online servers: $([ -n "$CHANNEL_URL" ] && echo on || echo off), update check: $([ -n "$CHANNEL_URL" ] && [ -n "$CHANNEL_PUBKEY" ] && echo on || echo off), crash report: $([ -n "$CRASH_URL" ] && echo on || echo off), mod catalog: $([ -n "$MODS_URL$MODS_PUBKEY" ] && echo override || echo default)"
 echo "[android] tree:   $BUILD"
 
 # --- third-party sources, as for Linux; a phone takes no upscaled art ---

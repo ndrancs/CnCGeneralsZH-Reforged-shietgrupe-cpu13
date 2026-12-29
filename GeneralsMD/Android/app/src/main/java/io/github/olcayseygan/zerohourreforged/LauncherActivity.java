@@ -3,6 +3,7 @@ package io.github.olcayseygan.zerohourreforged;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -13,6 +14,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.InputType;
@@ -44,6 +46,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -531,7 +534,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         blocks.addView(online, homeRow());
 
         blocks.addView(homeBlock(getString(R.string.zh_mods_title), modsSummary(), null,
-            getString(R.string.zh_mods_choose), false, this::showMods), homeRow());
+            getString(R.string.zh_mods_choose), false, this::openMods), homeRow());
 
         blocks.addView(homeBlock(getString(R.string.zh_logs_title), getString(R.string.zh_logs_body), null,
             getString(R.string.zh_logs_share), false, this::shareLogs), homeRow());
@@ -883,66 +886,590 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         return getString(R.string.zh_mods_active, active.size(), names.toString());
     }
 
-    /** Lets the player toggle one or more mods from <root>/Mods/ (folders or .big archives). */
+    private static final long MOD_CATALOG_FRESH_MS = 10 * 60 * 1000L;
+    private ModCatalog.Downloads modDownloads;
+    private volatile ModCatalog.Catalog modCatalog;
+    private volatile String modCatalogStatus = "idle";
+    private volatile boolean modCatalogLoading;
+    private boolean modsShown;
+    private String modsTab = "installed";
+    private String modsNotice;
+    private final Map<String, TextView> modProgressViews = new HashMap<>();
+
+    private ModCatalog.Downloads modDownloads() {
+        if (modDownloads == null) {
+            modDownloads = new ModCatalog.Downloads(new ModCatalog.DownloadsListener() {
+                @Override
+                public void onProgress(final ModCatalog.Progress progress) {
+                    runOnUiThread(() -> {
+                        if (!modsShown)
+                            return;
+                        TextView line = modProgressViews.get(progress.id);
+                        if (line != null)
+                            line.setText(modDownloadText(progress));
+                    });
+                }
+
+                @Override
+                public void onInstalled(String id) {
+                    // onStateChanged after the install redraws the lists
+                }
+
+                @Override
+                public void onError(final String id, final ModCatalog.ModException error) {
+                    runOnUiThread(() -> {
+                        modsNotice = modErrorText(id, error);
+                        if ("mod-moved".equals(error.code) || "bad-catalog".equals(error.code)) {
+                            modCatalog = null;
+                            modCatalogStatus = "idle";
+                        }
+                        if (modsShown) {
+                            showMods();
+                        } else {
+                            Toast.makeText(LauncherActivity.this, modsNotice, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+
+                @Override
+                public void onStateChanged() {
+                    runOnUiThread(() -> {
+                        if (modsShown)
+                            showMods();
+                    });
+                }
+            });
+        }
+        return modDownloads;
+    }
+
+    private void ensureCatalogLoaded() {
+        if (modCatalogLoading)
+            return;
+        boolean stale = modCatalog != null
+            && SystemClock.elapsedRealtime() - modCatalog.loadedAt > MOD_CATALOG_FRESH_MS;
+        if (stale || (modCatalog == null && "idle".equals(modCatalogStatus)))
+            loadCatalogAsync();
+    }
+
+    private void loadCatalogAsync() {
+        if (modCatalogLoading)
+            return;
+        modCatalogLoading = true;
+        if (modCatalog == null)
+            modCatalogStatus = "loading";
+        final Context context = getApplicationContext();
+        final File dir = modsFolder();
+        final ModCatalog.Downloads downloads = modDownloads();
+        new Thread(() -> {
+            ModCatalog.Catalog loaded = null;
+            String status;
+            try {
+                if (!downloads.hasAny()) {
+                    try {
+                        ModCatalog.recoverReplacedMods(dir);
+                    } catch (ModCatalog.ModException ignored) {
+                    }
+                }
+                String url = ModCatalog.catalogUrl(context);
+                byte[] key = ModCatalog.publicKey(context);
+                if (key == null) {
+                    status = "no-key";
+                } else if (url == null) {
+                    status = "unavailable";
+                } else {
+                    loaded = ModCatalog.loadCatalog(url, key);
+                    if (!downloads.hasAny()) {
+                        try {
+                            ModCatalog.removeStaleDownloads(dir, loaded);
+                        } catch (RuntimeException ignored) {
+                        }
+                    }
+                    status = "ready";
+                }
+            } catch (ModCatalog.ModException e) {
+                status = "no-key".equals(e.code) ? "no-key" : "unavailable";
+            } catch (Exception e) {
+                status = "unavailable";
+            }
+            final ModCatalog.Catalog catalog = loaded;
+            final String resultStatus = status;
+            modCatalog = catalog;
+            modCatalogStatus = resultStatus;
+            modCatalogLoading = false;
+            runOnUiThread(() -> {
+                if (modsShown && panel != null)
+                    showMods();
+            });
+        }, "zh-mod-catalog").start();
+    }
+
+    private void openMods() {
+        if (modCatalog == null && !modCatalogLoading)
+            modCatalogStatus = "idle";
+        modsNotice = null;
+        showMods();
+    }
+
+    /** Lets the player toggle local mods from <root>/Mods/ and install signed catalog mods. */
     private void showMods() {
         File dir = modsFolder();
         if (!dir.exists())
             dir.mkdirs();
+        ensureCatalogLoaded();
+        final ModCatalog.Catalog catalog = modCatalog;
+        final ModCatalog.Downloads downloads = modDownloads();
         List<File> all = discoverMods();
         List<String> active = enabledModNames();
+        List<ModCatalog.InstalledMod> installed = ModCatalog.listInstalled(dir);
         String folderHint = ZeroHourActivity.documentsAllowed()
             ? "Documents/" + ZeroHourActivity.DOCUMENTS_FOLDER + "/Mods"
             : dir.getAbsolutePath();
         newPanel(getString(R.string.zh_mods_title), folderHint);
+        modProgressViews.clear();
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        Look.Key installedTab = look.key(this,
+            getString(R.string.zh_mods_installed_tab) + " " + all.size(), "installed".equals(modsTab), false);
+        installedTab.setOnClickListener(v -> {
+            modsTab = "installed";
+            showMods();
+        });
+        LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(0, look.px(Look.KEY), 1);
+        tabs.addView(installedTab, tabParams);
+        Look.Key libraryTab = look.key(this,
+            getString(R.string.zh_mods_library_tab) + (catalog != null ? " " + catalog.mods.size() : ""),
+            "library".equals(modsTab), false);
+        libraryTab.setOnClickListener(v -> {
+            modsTab = "library";
+            showMods();
+        });
+        LinearLayout.LayoutParams libraryParams = new LinearLayout.LayoutParams(0, look.px(Look.KEY), 1);
+        libraryParams.leftMargin = look.px(Look.GAP);
+        tabs.addView(libraryTab, libraryParams);
+        panel.addView(tabs, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 12));
+
+        if (modsNotice != null) {
+            TextView notice = look.text(this, modsNotice, Look.SMALL, Look.SOFT, false);
+            notice.setSingleLine(false);
+            notice.setMaxLines(3);
+            notice.setPadding(look.px(12), look.px(8), look.px(12), look.px(8));
+            notice.setBackground(look.outline(Look.FRAME));
+            panel.addView(notice, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 10));
+        }
+
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(rows);
         panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         ((LinearLayout.LayoutParams) scroll.getLayoutParams()).topMargin = look.px(12);
-        if (all.isEmpty()) {
-            TextView empty = look.text(this, getString(R.string.zh_mods_empty_body), Look.BODY, Look.MUTED, false);
-            empty.setSingleLine(false);
-            rows.addView(empty, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
-        } else {
-            for (final File mod : all) {
-                final String name = mod.getName();
-                final int order = active.indexOf(name);
-                final boolean on = order >= 0;
-                LinearLayout row = new LinearLayout(this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(look.px(16), 0, look.px(16), 0);
-                row.setBackground(look.outline(on ? Look.EDGE_LIT : Look.FRAME));
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                String tag = mod.isDirectory() ? "DIR" : Transfer.size(mod.length());
-                row.addView(look.text(this, name, Look.BODY, on ? Look.WHITE : Look.SOFT, on), p);
-                row.addView(look.text(this, tag, Look.SMALL, Look.MUTED, false), wrap());
-                TextView state = look.text(this, on ? ("#" + (order + 1) + " " + getString(R.string.zh_mods_on)) : getString(R.string.zh_mods_off),
-                    Look.BODY, on ? Look.ACTIVE : Look.MUTED, on);
-                state.setGravity(Gravity.END);
-                state.setMinWidth(look.px(96));
-                row.addView(state, wrap());
-                row.setOnClickListener(v -> {
-                    List<String> updated = enabledModNames();
-                    if (updated.contains(name))
-                        updated.remove(name);
-                    else
-                        updated.add(name);
-                    saveEnabledModNames(updated);
-                    showMods();
-                });
-                rows.addView(row, row(ViewGroup.LayoutParams.MATCH_PARENT, Look.KEY, rows.getChildCount() == 0 ? 0 : Look.GAP));
-            }
-        }
+        if ("library".equals(modsTab))
+            renderModLibrary(rows, catalog, installed, downloads);
+        else
+            renderInstalledMods(rows, all, active, catalog, installed, downloads);
+
         LinearLayout foot = foot();
         addKey(foot, getString(R.string.zh_back), false, false, this::home);
         foot.addView(spacer());
-        if (!active.isEmpty())
+        if ("installed".equals(modsTab) && !active.isEmpty())
             addKey(foot, getString(R.string.zh_mods_clear), false, false, () -> {
                 saveEnabledModNames(Collections.emptyList());
                 showMods();
             });
         panel.addView(foot, row(ViewGroup.LayoutParams.MATCH_PARENT, Look.PRIMARY_KEY, 12));
+        modsShown = true;
+    }
+
+    private void renderInstalledMods(LinearLayout rows, List<File> all, List<String> active,
+        ModCatalog.Catalog catalog, List<ModCatalog.InstalledMod> installed, ModCatalog.Downloads downloads) {
+        if (all.isEmpty()) {
+            TextView empty = look.text(this, getString(R.string.zh_mods_empty_body), Look.BODY, Look.MUTED, false);
+            empty.setSingleLine(false);
+            rows.addView(empty, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+            return;
+        }
+        Map<String, ModCatalog.InstalledMod> byFolder = new HashMap<>();
+        for (ModCatalog.InstalledMod mod : installed)
+            byFolder.put(mod.folder, mod);
+        for (final File mod : all) {
+            final String name = mod.getName();
+            final int order = active.indexOf(name);
+            final boolean on = order >= 0;
+            ModCatalog.InstalledMod info = byFolder.get(name);
+            LinearLayout block = new LinearLayout(this);
+            block.setOrientation(LinearLayout.VERTICAL);
+            block.setPadding(look.px(16), look.px(8), look.px(16), look.px(8));
+            block.setBackground(look.outline(on ? Look.EDGE_LIT : Look.FRAME));
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(look.px(Look.KEY));
+            String displayName = info != null && info.name != null && !info.name.isEmpty() ? info.name : name;
+            row.addView(look.text(this, displayName, Look.BODY, on ? Look.WHITE : Look.SOFT, on),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (info != null && info.verified) {
+                TextView verified = look.text(this, "\u2713 " + getString(R.string.zh_mods_verified),
+                    Look.SMALL, Look.ACTIVE, false);
+                verified.setPadding(look.px(8), 0, look.px(8), 0);
+                row.addView(verified, wrap());
+            }
+            String tag = mod.isDirectory()
+                ? (info != null && info.version != null && !info.version.isEmpty() ? modVersion(info.version) : "DIR")
+                : Transfer.size(mod.length());
+            TextView tagView = look.text(this, tag, Look.SMALL, Look.MUTED, false);
+            tagView.setPadding(look.px(8), 0, look.px(8), 0);
+            row.addView(tagView, wrap());
+            TextView state = look.text(this, on ? ("#" + (order + 1) + " " + getString(R.string.zh_mods_on)) : getString(R.string.zh_mods_off),
+                Look.BODY, on ? Look.ACTIVE : Look.MUTED, on);
+            state.setGravity(Gravity.END);
+            state.setMinWidth(look.px(96));
+            row.addView(state, wrap());
+            row.setOnClickListener(v -> {
+                List<String> updated = enabledModNames();
+                if (updated.contains(name))
+                    updated.remove(name);
+                else
+                    updated.add(name);
+                saveEnabledModNames(updated);
+                showMods();
+            });
+            block.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, look.px(Look.KEY)));
+
+            if (info != null && info.verified) {
+                ModCatalog.Progress progress = downloads.progress(info.id);
+                boolean busy = downloads.isBusy(info.id);
+                if (progress == null && busy) {
+                    ModCatalog.ModEntry current = catalog != null ? catalog.find(info.id) : null;
+                    progress = new ModCatalog.Progress(info.id, 0, current != null ? current.size : 0, 0);
+                }
+                if (progress != null) {
+                    LinearLayout line = new LinearLayout(this);
+                    line.setGravity(Gravity.CENTER_VERTICAL);
+                    TextView stateLine = look.text(this, modDownloadText(progress), Look.SMALL, Look.EDGE_LIT, false);
+                    stateLine.setSingleLine(false);
+                    stateLine.setMaxLines(2);
+                    modProgressViews.put(info.id, stateLine);
+                    line.addView(stateLine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                    final ModCatalog.Downloads activeDownloads = downloads;
+                    line.addView(modKey(getString(R.string.zh_cancel), false, () -> activeDownloads.cancel(info.id)),
+                        modKeyParams(true));
+                    block.addView(line, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+                } else {
+                    final ModCatalog.ModEntry update = modUpdate(info, catalog);
+                    if (update != null) {
+                        String fromVersion = info.version != null && !info.version.isEmpty() ? info.version : update.version;
+                        TextView note = look.text(this, getString(R.string.zh_mods_update_note, modVersion(fromVersion)),
+                            Look.SMALL, Look.MUTED, false);
+                        note.setSingleLine(false);
+                        note.setMaxLines(3);
+                        block.addView(note, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+                        LinearLayout actions = new LinearLayout(this);
+                        actions.setGravity(Gravity.END);
+                        actions.addView(modKey(getString(R.string.zh_mods_update, modVersion(update.version)), true,
+                            () -> installCatalogMod(update, downloads)), modKeyParams(false));
+                        block.addView(actions, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+                    }
+                }
+            }
+            rows.addView(block, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, rows.getChildCount() == 0 ? 0 : Look.GAP));
+        }
+    }
+
+    private void renderModLibrary(LinearLayout rows, ModCatalog.Catalog catalog,
+        List<ModCatalog.InstalledMod> installed, ModCatalog.Downloads downloads) {
+        String status = catalog != null ? "ready" : modCatalogStatus;
+        if (!"ready".equals(status) || catalog.mods.isEmpty()) {
+            int message;
+            if ("loading".equals(status) || "idle".equals(status))
+                message = R.string.zh_mods_catalog_loading;
+            else if ("no-key".equals(status))
+                message = R.string.zh_mods_catalog_no_key;
+            else if ("unavailable".equals(status))
+                message = R.string.zh_mods_catalog_offline;
+            else
+                message = R.string.zh_mods_catalog_empty;
+            TextView note = look.text(this, getString(message), Look.BODY, Look.MUTED, false);
+            note.setSingleLine(false);
+            rows.addView(note, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+            if ("unavailable".equals(status)) {
+                LinearLayout actions = new LinearLayout(this);
+                actions.addView(modKey(getString(R.string.zh_retry), false, () -> {
+                    modsNotice = null;
+                    modCatalog = null;
+                    modCatalogStatus = "loading";
+                    loadCatalogAsync();
+                    if (modsShown && panel != null)
+                        showMods();
+                }), modKeyParams(false));
+                rows.addView(actions, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 12));
+            }
+            return;
+        }
+        String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        for (final ModCatalog.ModEntry entry : catalog.mods) {
+            ModCatalog.InstalledMod installedMod = ModCatalog.findCatalogInstalled(catalog, installed, entry.id);
+            boolean unavailable = entry.unavailable();
+            ModCatalog.ModEntry update = installedMod != null && !unavailable
+                && (installedMod.version == null || !entry.version.equals(installedMod.version)) ? entry : null;
+            ModCatalog.Progress progress = downloads.progress(entry.id);
+            boolean busy = downloads.isBusy(entry.id);
+            if (progress == null && busy)
+                progress = new ModCatalog.Progress(entry.id, 0, entry.size, 0);
+
+            LinearLayout block = new LinearLayout(this);
+            block.setOrientation(LinearLayout.VERTICAL);
+            block.setPadding(look.px(16), look.px(12), look.px(16), look.px(12));
+            block.setBackground(look.outline(Look.FRAME));
+            LinearLayout top = new LinearLayout(this);
+            LinearLayout words = new LinearLayout(this);
+            words.setOrientation(LinearLayout.VERTICAL);
+            words.addView(look.text(this, entry.name, Look.BODY, Look.WHITE, true), wrap());
+            String detail = joinModParts(modVersion(entry.version), entry.author);
+            if (!detail.isEmpty()) {
+                TextView detailView = look.text(this, detail, Look.SMALL, Look.MUTED, false);
+                words.addView(detailView, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+            }
+            if (entry.description != null && !entry.description.trim().isEmpty()) {
+                TextView description = look.text(this, entry.description, Look.SMALL, Look.SOFT, false);
+                description.setSingleLine(false);
+                description.setMaxLines(5);
+                words.addView(description, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+            }
+            if (update != null) {
+                String fromVersion = installedMod.version != null && !installedMod.version.isEmpty()
+                    ? installedMod.version : entry.version;
+                TextView note = look.text(this, getString(R.string.zh_mods_update_note, modVersion(fromVersion)),
+                    Look.SMALL, Look.MUTED, false);
+                note.setSingleLine(false);
+                note.setMaxLines(3);
+                words.addView(note, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+            }
+            if (entry.requires != null) {
+                TextView requires = look.text(this,
+                    getString(R.string.zh_mods_needs, modRequirementName(catalog, entry.requires)),
+                    Look.SMALL, Look.MUTED, false);
+                requires.setSingleLine(false);
+                words.addView(requires, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+            }
+            if (unavailable) {
+                String reason = "tr".equals(language) && entry.unavailableTr != null && !entry.unavailableTr.trim().isEmpty()
+                    ? entry.unavailableTr : entry.unavailableEn;
+                TextView reasonView = look.text(this, reason, Look.SMALL, Look.MUTED, false);
+                reasonView.setSingleLine(false);
+                words.addView(reasonView, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+            }
+            LinearLayout.LayoutParams wordsParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            top.addView(words, wordsParams);
+
+            LinearLayout side = new LinearLayout(this);
+            side.setOrientation(LinearLayout.VERTICAL);
+            TextView size = look.text(this, Transfer.size(entry.size), Look.SMALL, Look.SOFT, false);
+            size.setGravity(Gravity.END);
+            side.addView(size, wrap());
+            String standingText;
+            int standingColour;
+            if (unavailable) {
+                standingText = getString(R.string.zh_mods_unavailable);
+                standingColour = Look.MUTED;
+            } else if (progress != null) {
+                standingText = modDownloadText(progress);
+                standingColour = Look.EDGE_LIT;
+            } else if (installedMod != null) {
+                standingText = getString(update != null ? R.string.zh_mods_update_available : R.string.zh_mods_installed);
+                standingColour = Look.ACTIVE;
+            } else {
+                standingText = getString(R.string.zh_mods_not_installed);
+                standingColour = Look.MUTED;
+            }
+            TextView standing = look.text(this, standingText, Look.SMALL, standingColour, false);
+            standing.setGravity(Gravity.END);
+            standing.setSingleLine(false);
+            standing.setMaxWidth(look.px(190));
+            if (progress != null)
+                modProgressViews.put(entry.id, standing);
+            side.addView(standing, row(ViewGroup.LayoutParams.WRAP_CONTENT, -1, 4));
+            LinearLayout.LayoutParams sideParams = wrap();
+            sideParams.leftMargin = look.px(12);
+            top.addView(side, sideParams);
+            block.addView(top);
+
+            LinearLayout actions = new LinearLayout(this);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            if (unavailable) {
+                if (entry.homepage != null && !entry.homepage.trim().isEmpty())
+                    actions.addView(modKey(getString(R.string.zh_mods_open_page), false, () -> openModPage(entry)),
+                        modKeyParams(false));
+            } else if (progress != null) {
+                final ModCatalog.Downloads activeDownloads = downloads;
+                actions.addView(modKey(getString(R.string.zh_cancel), false, () -> activeDownloads.cancel(entry.id)),
+                    modKeyParams(false));
+            } else if (installedMod != null) {
+                if (update != null)
+                    actions.addView(modKey(getString(R.string.zh_mods_update, modVersion(entry.version)), true,
+                        () -> installCatalogMod(entry, downloads)), modKeyParams(false));
+                actions.addView(modKey(getString(R.string.zh_mods_remove), false,
+                    () -> removeCatalogMod(entry, downloads)), modKeyParams(actions.getChildCount() > 0));
+            } else {
+                actions.addView(modKey(getString(R.string.zh_mods_install), true,
+                    () -> installCatalogMod(entry, downloads)), modKeyParams(false));
+            }
+            if (actions.getChildCount() > 0)
+                block.addView(actions, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+            rows.addView(block, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, rows.getChildCount() == 0 ? 0 : Look.GAP));
+        }
+    }
+
+    private Look.Key modKey(String label, boolean primary, Runnable action) {
+        Look.Key key = look.key(this, label, primary, false);
+        key.setOnClickListener(v -> action.run());
+        return key;
+    }
+
+    private LinearLayout.LayoutParams modKeyParams(boolean marginLeft) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, look.px(Look.KEY));
+        if (marginLeft)
+            p.leftMargin = look.px(Look.GAP);
+        return p;
+    }
+
+    private static String modVersion(String version) {
+        if (version == null || version.isEmpty())
+            return null;
+        return Character.isDigit(version.charAt(0)) ? "v" + version : version;
+    }
+
+    private static String joinModParts(String first, String second) {
+        StringBuilder out = new StringBuilder();
+        if (first != null && !first.isEmpty())
+            out.append(first);
+        if (second != null && !second.trim().isEmpty()) {
+            if (out.length() > 0)
+                out.append(" \u00b7 ");
+            out.append(second.trim());
+        }
+        return out.toString();
+    }
+
+    private String modDownloadText(ModCatalog.Progress progress) {
+        int percent = progress.total > 0 ? (int) Math.floor(progress.received * 100.0 / progress.total) : 0;
+        double speed = progress.speed / (1024.0 * 1024.0);
+        double left = Math.max(0, progress.total - progress.received) / (1024.0 * 1024.0);
+        return getString(R.string.zh_mods_downloading, percent,
+            String.format(Locale.US, "%.1f", speed), String.format(Locale.US, "%.1f", left));
+    }
+
+    private String modRequirementName(ModCatalog.Catalog catalog, String requires) {
+        String[] parts = requires.split("@", -1);
+        String id = parts[0];
+        String name = id;
+        if (catalog != null) {
+            ModCatalog.ModEntry base = catalog.find(id);
+            if (base != null)
+                name = base.name;
+        }
+        String version = parts.length > 1 ? modVersion(parts[1]) : null;
+        return joinModParts(name, version);
+    }
+
+    private ModCatalog.ModEntry modUpdate(ModCatalog.InstalledMod mod, ModCatalog.Catalog catalog) {
+        if (catalog == null || mod == null || !mod.verified)
+            return null;
+        ModCatalog.ModEntry entry = catalog.find(mod.id);
+        if (entry == null || entry.unavailable())
+            return null;
+        if (mod.version != null && entry.version.equals(mod.version))
+            return null;
+        return entry;
+    }
+
+    private void installCatalogMod(final ModCatalog.ModEntry entry, final ModCatalog.Downloads downloads) {
+        modsNotice = null;
+        ModCatalog.Catalog catalog = modCatalog;
+        if (catalog == null) {
+            modCatalogStatus = "idle";
+            if (modsShown)
+                showMods();
+            return;
+        }
+        downloads.installWithRequirements(entry, catalog, modsFolder());
+    }
+
+    private void removeCatalogMod(final ModCatalog.ModEntry entry, final ModCatalog.Downloads downloads) {
+        modsNotice = null;
+        final File dir = modsFolder();
+        new Thread(() -> {
+            ModCatalog.ModException failure = null;
+            try {
+                ModCatalog.removeMod(dir, entry.id);
+            } catch (ModCatalog.ModException e) {
+                failure = e;
+            }
+            final ModCatalog.ModException error = failure;
+            runOnUiThread(() -> {
+                if (error != null) {
+                    modsNotice = modErrorText(entry.id, error);
+                } else {
+                    saveEnabledModNames(enabledModNames());
+                }
+                if (modsShown)
+                    showMods();
+            });
+        }, "zh-mod-remove-" + entry.id).start();
+    }
+
+    private void openModPage(ModCatalog.ModEntry entry) {
+        String url = ModCatalog.secureUrl(entry.homepage);
+        if (url == null) {
+            modsNotice = getString(R.string.zh_mods_err_open_page);
+            if (modsShown)
+                showMods();
+            return;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            modsNotice = getString(R.string.zh_mods_err_open_page);
+            if (modsShown)
+                showMods();
+        }
+    }
+
+    private String modErrorText(String id, ModCatalog.ModException error) {
+        String arg = error.detail != null && !error.detail.isEmpty() ? error.detail : id;
+        switch (error.code) {
+            case "game-running":
+                return getString(R.string.zh_mods_err_game_running);
+            case "mod-in-use":
+                return getString(R.string.zh_mods_err_mod_in_use, arg);
+            case "mod-unavailable":
+                return getString(R.string.zh_mods_err_mod_unavailable, arg);
+            case "mod-local-exists":
+                return getString(R.string.zh_mods_err_mod_local_exists, arg);
+            case "mod-not-in-catalog":
+                return getString(R.string.zh_mods_err_mod_not_in_catalog, arg);
+            case "mod-not-catalog":
+                return getString(R.string.zh_mods_err_mod_not_catalog, arg);
+            case "mod-locked":
+                return getString(R.string.zh_mods_err_mod_locked, arg);
+            case "mod-moved":
+                return getString(R.string.zh_mods_err_mod_moved, arg);
+            case "no-space":
+                return getString(R.string.zh_mods_err_no_space, arg);
+            case "download-failed":
+                return getString(R.string.zh_mods_err_download, arg);
+            case "download-mismatch":
+                return getString(R.string.zh_mods_err_download_mismatch, arg);
+            case "write-failed":
+                return getString(R.string.zh_mods_err_write, arg);
+            case "bad-catalog":
+            case "bad-signature":
+            case "http":
+            case "network":
+                return getString(R.string.zh_mods_catalog_offline);
+            default:
+                return getString(R.string.zh_mods_err_install, arg);
+        }
     }
 
     // ---------------------------------------------------------------------------------- layout
@@ -1019,6 +1546,8 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             screen.addView(frost, 1, new FrameLayout.LayoutParams(0, 0));
         }
         homeShown = false;
+        modsShown = false;
+        modProgressViews.clear();
         panelFits = false;
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
