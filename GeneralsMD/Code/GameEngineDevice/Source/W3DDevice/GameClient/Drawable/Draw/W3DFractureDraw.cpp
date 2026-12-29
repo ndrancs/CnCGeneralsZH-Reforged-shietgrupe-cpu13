@@ -3084,6 +3084,20 @@ void W3DFractureDraw::preloadAssets( TimeOfDay timeOfDay )
 	if( TheGlobalData->m_headless || W3DDisplay::m_assetManager == NULL || s_preloadWalked )
 		return;
 	s_preloadWalked = TRUE;
+#ifdef __ANDROID__
+	for( size_t i = 0; i < s_shared.size(); ++i )
+	{
+		Shared *s = s_shared[i];
+		if( s->pinned )
+		{
+			s->pinned = FALSE;
+			s->users -= 1;
+		}
+	}
+	freeUnusedShared();
+	DEBUG_LOG( ( "FRACTURE PRELOAD: deferred on Android\n" ) );
+	return;
+#endif
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	std::set<const ThingTemplate *> asked;
 	std::vector<const ThingTemplate *> buildings;

@@ -40,7 +40,7 @@ struct SdlPostAtmosphere::Impl
     const SdlPostProcess *Post=nullptr;
     SDL_GPUDevice *Device=nullptr;
     SDL_GPUShader *Vertex=nullptr;
-    SDL_GPUSampler *Clamp=nullptr,*Wrap=nullptr;
+    SDL_GPUSampler *Clamp=nullptr,*Wrap=nullptr,*PointClamp=nullptr;
     SDL_GPUTexture *White=nullptr,*Black=nullptr;
     SdlPostGroundHazeSettings Ground;
     SdlPostAtmosphereSettings Atmosphere;
@@ -91,6 +91,9 @@ struct SdlPostAtmosphere::Impl
             if(!Clamp){Clamp=SDL_CreateGPUSampler(Device,&info);if(!Clamp)return fail(SDL_GetError());++Creations;}
             info.address_mode_u=info.address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
             if(!Wrap){Wrap=SDL_CreateGPUSampler(Device,&info);if(!Wrap)return fail(SDL_GetError());++Creations;}
+            info.min_filter=info.mag_filter=SDL_GPU_FILTER_NEAREST;info.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+            info.address_mode_u=info.address_mode_v=info.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+            if(!PointClamp){PointClamp=SDL_CreateGPUSampler(Device,&info);if(!PointClamp)return fail(SDL_GetError());++Creations;}
         }
         Program &p=Programs[pass];
         if(!p.Shader) {
@@ -147,7 +150,8 @@ struct SdlPostAtmosphere::Impl
         draw.Textures[3]=Views.Sky.Texture?Views.Sky.Texture:Black;
         for(unsigned i=0;i<p.Samplers;++i) {
             if(!draw.Textures[i] || draw.Textures[i]==scene.Colour || draw.Textures[i]==scene.Depth)return fail("pass texture aliases its scene attachment");
-            draw.Samplers[i]=id==Sky && i==3?Wrap:Clamp;
+            // Mali Vulkan faults (GROUP_ERROR_FATAL) when a linear sampler reads R32_FLOAT depth.
+            draw.Samplers[i]=i==1?PointClamp:(id==Sky && i==3?Wrap:Clamp);
         }
         PostProcessConstants constants={};constants.TexelSize[0]=1.0f/scene.Width;constants.TexelSize[1]=1.0f/scene.Height;
         constants.TexelSize[2]=float(scene.Width);constants.TexelSize[3]=float(scene.Height);
@@ -247,15 +251,16 @@ bool SdlPostAtmosphere::Release(SdlGpuFrame &frame)
     if(s.Vertex)SDL_ReleaseGPUShader(s.Device,s.Vertex);
     if(s.Clamp)SDL_ReleaseGPUSampler(s.Device,s.Clamp);
     if(s.Wrap)SDL_ReleaseGPUSampler(s.Device,s.Wrap);
+    if(s.PointClamp)SDL_ReleaseGPUSampler(s.Device,s.PointClamp);
     if(s.White)SDL_ReleaseGPUTexture(s.Device,s.White);
     if(s.Black)SDL_ReleaseGPUTexture(s.Device,s.Black);
-    s.Vertex=nullptr;s.Clamp=s.Wrap=nullptr;s.White=s.Black=nullptr;s.Owner=nullptr;s.Device=nullptr;Abandon();return true;
+    s.Vertex=nullptr;s.Clamp=s.Wrap=s.PointClamp=nullptr;s.White=s.Black=nullptr;s.Owner=nullptr;s.Device=nullptr;Abandon();return true;
 }
 const std::string &SdlPostAtmosphere::Error()const{return State->LastError;}
 SdlPostAtmosphereResources SdlPostAtmosphere::Resources()const
 {
     const Impl &s=*State;SdlPostAtmosphereResources result;
-    result.Textures=(s.White!=nullptr)+(s.Black!=nullptr);result.Shaders=s.Vertex!=nullptr;result.Samplers=(s.Clamp!=nullptr)+(s.Wrap!=nullptr);
+    result.Textures=(s.White!=nullptr)+(s.Black!=nullptr);result.Shaders=s.Vertex!=nullptr;result.Samplers=(s.Clamp!=nullptr)+(s.Wrap!=nullptr)+(s.PointClamp!=nullptr);
     for(const auto &p:s.Programs){result.Shaders+=p.Shader!=nullptr;for(auto *pipeline:p.Pipelines)result.Pipelines+=pipeline!=nullptr;}
     result.Creations=s.Creations;return result;
 }
