@@ -46,7 +46,11 @@ namespace TerrainSkirt
 		the camera sits 992 over the ground at 37.5 degrees, and with the look-at point 200 past a corner
 		of the playable map the frame's far corners land some 1800 units out at 16:9.  The rim is all
 		horizon colour by then, so what lies past it is the same colour. */
+#ifdef __ANDROID__
+	const int CELLS = 64;
+#else
 	const int CELLS = 160;
+#endif
 	const float CELL = 10.0f;	///< MAP_XY_FACTOR
 	const float REACH = CELLS * CELL;
 	/// Share of the reach drawn at full light before the fade starts.

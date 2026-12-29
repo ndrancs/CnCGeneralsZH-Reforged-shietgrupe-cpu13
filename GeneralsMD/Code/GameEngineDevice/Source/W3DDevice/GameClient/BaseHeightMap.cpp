@@ -428,6 +428,8 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	m_skirtIndices = NULL;
 	m_skirtTexture = NULL;
 	m_skirtStale = TRUE;
+	m_skirtLightStale = FALSE;
+	m_skirtBuiltFrame = 0;
 	m_skirtFadePending = FALSE;
 	m_skirtFadeMirrored = FALSE;
 	m_skirtBackdropPending = FALSE;
@@ -2613,8 +2615,12 @@ void BaseHeightMapRenderObjClass::refreshStaticDiffuseInputs(void)
 		return;
 
 	m_terrainContentVersion++;
-	if (!firstWalk)
-		m_skirtStale = TRUE;	// the light it baked moved; a first walk only learns what it was built with
+	if (!firstWalk) {
+		if (m_skirtChunks.empty())
+			m_skirtStale = TRUE;	// the light it baked moved; a first walk only learns what it was built with
+		else
+			m_skirtLightStale = TRUE;
+	}
 	m_staticDiffuseInputs.resize(walk.pos);
 	const size_t cells = (size_t)shape[0]*shape[1];
 	if (++m_staticDiffuseGeneration == 0 || m_staticDiffuseCells.size() != cells) {
@@ -2723,7 +2729,11 @@ void BaseHeightMapRenderObjClass::stepTrees(void)
 	// The skirt's scenery, once the skirt is built: here at the sync point, outside the logic window,
 	// since the time of day and the weather it picks models by are a script's to change.  Never while the
 	// load screen draws (the map's trees and objects, which say what grows there, may be half in).
+#ifdef __ANDROID__
+	const UnsignedInt SKIRT_SCENERY_REBUILD_FRAMES = 450;
+#else
 	const UnsignedInt SKIRT_SCENERY_REBUILD_FRAMES = 150;
+#endif
 	if (m_skirtTrees && m_skirtSceneryStale && m_skirtEdgeValid && !m_skirtStale && !TheGlobalData->m_loadScreenRender
 		&& !LogicThread::isInsideWindow()
 		&& (m_skirtSceneryFrame == 0 || WW3D::Get_Frame_Count() - m_skirtSceneryFrame >= SKIRT_SCENERY_REBUILD_FRAMES)) {
@@ -2910,7 +2920,10 @@ void BaseHeightMapRenderObjClass::staticLightingChanged( void )
 	m_needFullUpdate = true;
 	m_staticDiffuseStale = true;	// before the roads below ask for theirs
 	m_terrainContentVersion++;
-	m_skirtStale = TRUE;	// its light is baked in
+	if (m_skirtChunks.empty())
+		m_skirtStale = TRUE;	// its light is baked in
+	else
+		m_skirtLightStale = TRUE;
 	m_skirtSceneryStale = TRUE;	// its trees' light is baked at their one fill, and night or snow picks the models
 
 	// Cause the scorches to get updated with new lighting.
@@ -3688,6 +3701,7 @@ void BaseHeightMapRenderObjClass::freeSkirt(void)
 	REF_PTR_RELEASE(m_skirtIndices);
 	REF_PTR_RELEASE(m_skirtTexture);
 	m_skirtStale = TRUE;
+	m_skirtLightStale = FALSE;
 }
 
 /// A vertex buffer holding these skirt vertices; NULL when the device would not lock it.
@@ -3877,6 +3891,7 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	// texture that could not be made was made again every frame.
 	freeSkirt();
 	m_skirtStale = FALSE;
+	m_skirtLightStale = FALSE;
 	m_skirtEdgeValid = FALSE;
 	if (m_map == NULL || m_map->getDataPtr() == NULL || m_map->getXExtent() < 4 || m_map->getYExtent() < 4)
 		return;
@@ -4138,6 +4153,7 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 			ib += 6;
 		}
 	}
+	m_skirtBuiltFrame = max(1u, WW3D::Get_Frame_Count());
 	DEBUG_LOG(("TERRAIN SKIRT: %d quads in %d chunks, %d blended where patches meet, %d cells past the edge\n",
 		totalQuads, (Int)m_skirtChunks.size(), totalBlendQuads, reach));
 }
@@ -4552,8 +4568,17 @@ void BaseHeightMapRenderObjClass::drawSkirt(RenderInfoClass &rinfo)
 	m_skirtFadePending = TRUE;
 	if (!modernFullMirror)
 		m_skirtBackdropPending = TRUE;
-	if (m_skirtStale)
+	if (m_skirtStale) {
 		buildSkirt();
+	} else if (m_skirtLightStale) {
+#ifdef __ANDROID__
+		const UnsignedInt SKIRT_LIGHT_REBUILD_FRAMES = 450;
+		if (m_skirtBuiltFrame == 0 || WW3D::Get_Frame_Count() - m_skirtBuiltFrame >= SKIRT_LIGHT_REBUILD_FRAMES)
+			buildSkirt();
+#else
+		buildSkirt();
+#endif
+	}
 	if (m_skirtChunks.empty() || m_skirtIndices == NULL)
 		return;
 	TextureClass *texture = hasTerrainAtlas() ? m_map->getTerrainTexture() : m_skirtTexture;
