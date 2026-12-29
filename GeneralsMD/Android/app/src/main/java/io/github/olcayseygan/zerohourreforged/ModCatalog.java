@@ -48,7 +48,7 @@ import org.libsdl.app.R;
  */
 final class ModCatalog {
     static final String DEFAULT_URL = "https://zerohour.gg/api/mods";
-    static final String DEFAULT_PUBKEY = "7Qyfe7Ot5gQ49E0C665ETkT9kfJFs0ltpuU=";
+    static final String DEFAULT_PUBKEY = "uy53HbWi7Qyfe7Ot5gQ49E0C665ETkT9kfJFs0ltpuU=";
 
     static final String MOD_MANIFEST = "mod.json";
     static final String MOD_CATALOG_SOURCE = "catalog";
