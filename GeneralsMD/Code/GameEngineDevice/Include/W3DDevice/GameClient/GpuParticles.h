@@ -44,7 +44,7 @@ enum { SYSTEM_SLOTS = 16384 };
 
 /// Particle texture slices: one 128 square RGBA8 layer with mips each.  Past this a system with a
 /// new texture stays on the CPU (W3DParticleSys.cpp says so once in the log).
-enum { TEXTURE_SLICES = 256 };
+enum { TEXTURE_SLICES = 512 };
 
 /// The frame's camera in the device's layout, row vectors: clip = world * view * projection.
 struct Camera
