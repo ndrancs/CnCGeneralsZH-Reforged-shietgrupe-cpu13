@@ -1008,6 +1008,20 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         if (modCatalog == null && !modCatalogLoading)
             modCatalogStatus = "idle";
         modsNotice = null;
+        // Prompt for "All files access" if not yet granted, before showing the MODS screen
+        if (!ZeroHourActivity.documentsAllowed()) {
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("All files access needed")
+                .setMessage("Mods and game files are stored in Documents/ZhReforged. " +
+                    "Please grant \"All files access\" in system settings to enable mod browsing.")
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                })
+                .setCancelable(true)
+                .show();
+            return;
+        }
         showMods();
     }
 
