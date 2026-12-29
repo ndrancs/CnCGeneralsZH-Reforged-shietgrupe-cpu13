@@ -4,16 +4,15 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageInstaller;
-import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.content.res.Configuration;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -541,7 +540,11 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
         // All files access: with it the game's folder is Documents/ZhReforged, so the player's data,
         // mods, settings and saves survive an uninstall; the game plays without it from its own folder.
-        if (!ZeroHourActivity.documentsAllowed()) {
+                // Check if we've already shown the "All files access needed" first-launch prompt
+        SharedPreferences prefs = getSharedPreferences("mods_prefs", MODE_PRIVATE);
+        boolean shownFirstLaunch = prefs.getBoolean("files_access_prompt_shown", false);
+
+        if (!ZeroHourActivity.documentsAllowed() && !shownFirstLaunch) {
             // Show a one-time prompt on first launch if permission not yet granted
             new android.app.AlertDialog.Builder(this)
                 .setTitle("All files access needed")
@@ -554,10 +557,19 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
                 .setNegativeButton("Later", null)
                 .setCancelable(true)
                 .show();
+            // Mark that we've shown the first-launch prompt
+            SharedPreferences.Editor editor = prefs.edit();
+            editor.putBoolean("files_access_prompt_shown", true);
+            editor.apply();
+            blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
+                getString(R.string.zh_storage_grant), false, this::askDocuments), homeRow());
+        } else if (!ZeroHourActivity.documentsAllowed() && shownFirstLaunch) {
+            // Permission still not granted, but we already showed the prompt once;
+            // just show the storage row with the grant button
             blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
                 getString(R.string.zh_storage_grant), false, this::askDocuments), homeRow());
         } else {
-            // Permission already granted: show a brief confirmation
+            // Permission already granted
             blocks.addView(homeBlock(getString(R.string.zh_storage_title), getString(R.string.zh_storage_body), null,
                 getString(R.string.zh_storage_grant), false, null), homeRow());
         }
@@ -1026,17 +1038,26 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             modCatalogStatus = "idle";
         modsNotice = null;
         // Prompt for "All files access" if not yet granted, before showing the MODS screen
-        if (!ZeroHourActivity.documentsAllowed()) {
+        SharedPreferences prefs = getSharedPreferences("mods_prefs", MODE_PRIVATE);
+        boolean shownFirstLaunch = prefs.getBoolean("files_access_prompt_shown", false);
+
+        if (!ZeroHourActivity.documentsAllowed() && !shownFirstLaunch) {
+            // Show a one-time prompt on first launch if permission not yet granted
             new android.app.AlertDialog.Builder(this)
                 .setTitle("All files access needed")
                 .setMessage("Mods and game files are stored in Documents/ZhReforged. " +
-                    "Please grant \"All files access\" in system settings to enable mod browsing.")
+                    "Please grant \"All files access\" in system settings to enable mod browsing and ensure your saved games survive uninstallation.")
                 .setPositiveButton("Open Settings", (dialog, which) -> {
                     startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName())));
                 })
+                .setNegativeButton("Later", null)
                 .setCancelable(true)
                 .show();
+            // Mark that we've shown the first-launch prompt
+            SharedPreferences.Editor editor = prefs.edit();
+            editor.putBoolean("files_access_prompt_shown", true);
+            editor.apply();
             return;
         }
         showMods();
