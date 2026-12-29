@@ -1973,11 +1973,43 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	// under it (a Supply Drop Zone crate) are made in the tick and asked for their bones in the same
 	// tick (ParachuteContain), before their flush; made here first, their module data has the bones
 	// already and the tick loads no model (LOGIC-THREAD.md M8)
+#ifdef __ANDROID__
+	std::set<AsciiString> activeSides;
+	if( ThePlayerList != NULL )
+	{
+		for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
+		{
+			const Player *p = ThePlayerList->getNthPlayer( i );
+			if( p != NULL )
+			{
+				AsciiString s = p->getSide();
+				s.toLower();
+				if( !s.isEmpty() )
+					activeSides.insert( s );
+			}
+		}
+	}
+	auto preloads = [&activeSides]( const ThingTemplate *candidate )
+	{
+		if( candidate->isKindOf( KINDOF_PARACHUTE ) || candidate->isKindOf( KINDOF_PARACHUTABLE )
+			|| TheGlobalData->m_preloadEverything )
+			return true;
+		if( !candidate->isKindOf( KINDOF_PRELOAD ) )
+			return false;
+		if( activeSides.empty() )
+			return true;
+		AsciiString ownerSide = candidate->getDefaultOwningSide();
+		ownerSide.toLower();
+		return ownerSide.isEmpty() || ownerSide == "civilian" || ownerSide == "observer"
+			|| activeSides.find( ownerSide ) != activeSides.end();
+	};
+#else
 	auto preloads = []( const ThingTemplate *candidate )
 	{
 		return candidate->isKindOf( KINDOF_PRELOAD ) || candidate->isKindOf( KINDOF_PARACHUTE )
 			|| candidate->isKindOf( KINDOF_PARACHUTABLE ) || TheGlobalData->m_preloadEverything;
 	};
+#endif
 
 	// the load bar walks this step by the work done of all of it, each piece weighed in quarter
 	// milliseconds by a fit over the 824 templates of a 2v2 Twilight Flame load (2026-12-14): 0.17 ms a

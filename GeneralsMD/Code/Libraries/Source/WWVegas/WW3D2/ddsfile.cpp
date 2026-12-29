@@ -41,6 +41,70 @@ static_assert(DDS_CAPS2_CUBEMAP == DDSCAPS2_CUBEMAP && DDS_CAPS2_VOLUME == DDSCA
 
 // ----------------------------------------------------------------------------
 
+static bool is_dxt_format(WW3DFormat fmt)
+{
+	return fmt==WW3D_FORMAT_DXT1 ||
+		fmt==WW3D_FORMAT_DXT2 ||
+		fmt==WW3D_FORMAT_DXT3 ||
+		fmt==WW3D_FORMAT_DXT4 ||
+		fmt==WW3D_FORMAT_DXT5;
+}
+
+static bool is_supported_dds_format(WW3DFormat fmt)
+{
+	if (is_dxt_format(fmt)) return true;
+	switch (fmt) {
+	case WW3D_FORMAT_A8R8G8B8:
+	case WW3D_FORMAT_X8R8G8B8:
+	case WW3D_FORMAT_R8G8B8:
+	case WW3D_FORMAT_R5G6B5:
+	case WW3D_FORMAT_A1R5G5B5:
+	case WW3D_FORMAT_A4R4G4B4:
+	case WW3D_FORMAT_L8:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static WW3DFormat detect_dds_format(const LegacyDDPIXELFORMAT& pf)
+{
+	// DDPF_FOURCC (0x4)
+	if (pf.Flags & 0x4) {
+		return D3DFormat_To_WW3DFormat((D3DFORMAT)pf.FourCC);
+	}
+	// DDPF_RGB (0x40)
+	if (pf.Flags & 0x40) {
+		if (pf.RGBBitCount == 32 && pf.RBitMask == 0x00ff0000 && pf.GBitMask == 0x0000ff00 && pf.BBitMask == 0x000000ff) {
+			return (pf.RGBAlphaBitMask == 0xff000000) ? WW3D_FORMAT_A8R8G8B8 : WW3D_FORMAT_X8R8G8B8;
+		}
+		if (pf.RGBBitCount == 24 && pf.RBitMask == 0x00ff0000 && pf.GBitMask == 0x0000ff00 && pf.BBitMask == 0x000000ff) {
+			return WW3D_FORMAT_R8G8B8;
+		}
+		if (pf.RGBBitCount == 16) {
+			if (pf.RBitMask == 0xf800 && pf.GBitMask == 0x07e0 && pf.BBitMask == 0x001f)
+				return WW3D_FORMAT_R5G6B5;
+			if (pf.RGBAlphaBitMask == 0x8000 && pf.RBitMask == 0x7c00 && pf.GBitMask == 0x03e0 && pf.BBitMask == 0x001f)
+				return WW3D_FORMAT_A1R5G5B5;
+			if (pf.RGBAlphaBitMask == 0xf000 && pf.RBitMask == 0x0f00 && pf.GBitMask == 0x00f0 && pf.BBitMask == 0x000f)
+				return WW3D_FORMAT_A4R4G4B4;
+		}
+	}
+	// DDPF_LUMINANCE (0x20000)
+	if ((pf.Flags & 0x20000) && pf.RGBBitCount == 8) {
+		return WW3D_FORMAT_L8;
+	}
+	return WW3D_FORMAT_UNKNOWN;
+}
+
+static unsigned dds_mip_dim(unsigned full_dim, unsigned mip_index, bool dxt)
+{
+	unsigned d = full_dim >> mip_index;
+	unsigned min_dim = dxt ? 4 : 1;
+	if (d < min_dim) d = min_dim;
+	return d;
+}
+
 DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 	:
 	DDSMemory(NULL),
@@ -101,18 +165,8 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 		return;
 	}
 
-	Format=D3DFormat_To_WW3DFormat((D3DFORMAT)SurfaceDesc.PixelFormat.FourCC);
-	WWASSERT(
-		Format==WW3D_FORMAT_DXT1 ||
-		Format==WW3D_FORMAT_DXT2 ||
-		Format==WW3D_FORMAT_DXT3 ||
-		Format==WW3D_FORMAT_DXT4 ||
-		Format==WW3D_FORMAT_DXT5);
-	if (Format!=WW3D_FORMAT_DXT1 &&
-		Format!=WW3D_FORMAT_DXT2 &&
-		Format!=WW3D_FORMAT_DXT3 &&
-		Format!=WW3D_FORMAT_DXT4 &&
-		Format!=WW3D_FORMAT_DXT5)
+	Format=detect_dds_format(SurfaceDesc.PixelFormat);
+	if (!is_supported_dds_format(Format))
 	{
 		file->Close();
 		return;
@@ -130,9 +184,11 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 		MipLevels=1;
 	}
 
-	// Drop the two lowest miplevels!
-	if (MipLevels>2) MipLevels-=2;
-	else MipLevels=1;
+	// Drop the two lowest miplevels for DXT!
+	if (is_dxt_format(Format)) {
+		if (MipLevels>2) MipLevels-=2;
+		else MipLevels=1;
+	}
 
 	// check texture type, normal, cube or volume
 	if (SurfaceDesc.Caps.Caps2&DDS_CAPS2_CUBEMAP)
@@ -154,41 +210,27 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 	Height=SurfaceDesc.Height>>ReductionFactor;
 	Depth=SurfaceDesc.Depth;
 
-	unsigned level_size=Calculate_DXTC_Surface_Size
-	(
-		SurfaceDesc.Width,
-		SurfaceDesc.Height,
-		Format
-	);
+	const bool dxt=is_dxt_format(Format);
 	unsigned level_offset=0;
-
-	unsigned level_mip_dec=4;
-	if (Type==DDS_VOLUME)
-	{
-		// add slices to level data size
-		level_size*=SurfaceDesc.Depth;
-		level_mip_dec=8;
-	}
 
 	LevelSizes=W3DNEWARRAY unsigned[MipLevels];
 	LevelOffsets=W3DNEWARRAY unsigned[MipLevels];
 	unsigned level;
-	for (level =0;level<ReductionFactor;++level) 
-	{
-		if (level_size>16) 
-		{	// If surface is bigger than one block (8 or 16 bytes)...
-			level_size/=level_mip_dec;
-		}
-	}
 	for (level=0;level<MipLevels;++level) 
 	{
+		const unsigned mip_index=level+ReductionFactor;
+		unsigned w_mip=dds_mip_dim(SurfaceDesc.Width,mip_index,dxt);
+		unsigned h_mip=dds_mip_dim(SurfaceDesc.Height,mip_index,dxt);
+		unsigned level_size=Calculate_DXTC_Surface_Size(w_mip,h_mip,Format);
+		if (Type==DDS_VOLUME)
+		{
+			unsigned d_mip=SurfaceDesc.Depth>>mip_index;
+			if (d_mip<1) d_mip=1;
+			level_size*=d_mip;
+		}
 		LevelSizes[level]=level_size;
 		LevelOffsets[level]=level_offset;
 		level_offset+=level_size;
-		if (level_size>16) 
-		{	// If surface is bigger than one block (8 or 16 bytes)...
-			level_size/=level_mip_dec;
-		}
 	}
 
 	if (Type==DDS_CUBEMAP)
@@ -218,7 +260,8 @@ unsigned DDSFileClass::Get_Width(unsigned level) const
 {
 	WWASSERT(level<MipLevels); 
 	unsigned width=Width>>level;
-	if (width<4) width=4;
+	unsigned min_dim=is_dxt_format(Format) ? 4 : 1;
+	if (width<min_dim) width=min_dim;
 	return width;
 }
 
@@ -226,7 +269,8 @@ unsigned DDSFileClass::Get_Height(unsigned level) const
 {
 	WWASSERT(level<MipLevels); 
 	unsigned height=Height>>level;
-	if (height<4) height=4;
+	unsigned min_dim=is_dxt_format(Format) ? 4 : 1;
+	if (height<min_dim) height=min_dim;
 	return height;
 }
 
@@ -258,7 +302,13 @@ unsigned DDSFileClass::Calculate_DXTC_Surface_Size
 	WW3DFormat format
 )
 {
-	unsigned level_size=(width/4)*(height/4);
+	if (!is_dxt_format(format))
+	{
+		return width*height*Get_Bytes_Per_Pixel(format);
+	}
+	unsigned w=width<4 ? 4 : width;
+	unsigned h=height<4 ? 4 : height;
+	unsigned level_size=(w/4)*(h/4);
 	switch (format) 
 	{
 	case WW3D_FORMAT_DXT1:
@@ -298,22 +348,17 @@ bool DDSFileClass::Load()
 	}
 
 	// Skip mip levels if reduction factor is not zero
-	unsigned level_size=Calculate_DXTC_Surface_Size
-	(
-		SurfaceDesc.Width,
-		SurfaceDesc.Height,
-		Format
-	);
-
+	const bool dxt=is_dxt_format(Format);
 	unsigned skipped_offset=0;
 	for (unsigned i=0;i<ReductionFactor;++i) 
 	{
+		unsigned w_mip=dds_mip_dim(SurfaceDesc.Width,i,dxt);
+		unsigned h_mip=dds_mip_dim(SurfaceDesc.Height,i,dxt);
+		unsigned level_size=Calculate_DXTC_Surface_Size(w_mip,h_mip,Format);
+		if (level_size>=size)
+			break;
 		skipped_offset+=level_size;
 		size-=level_size;
-		if (level_size>16) 
-		{	// If surface is bigger than one block (8 or 16 bytes)...
-			level_size/=4;
-		}
 	}
 
 	// Skip the header and info block and possible unused mip levels
@@ -413,6 +458,18 @@ void DDSFileClass::Copy_Level_To_Surface
 	if (!DDSMemory || !Get_Memory_Pointer(level))
 	{
 		WWASSERT_PRINT(DDSMemory,"Surface mip level pointer is missing\n");
+		return;
+	}
+
+	if (!is_dxt_format(Format))
+	{
+		unsigned src_w=Get_Width(level);
+		unsigned src_h=Get_Height(level);
+		unsigned src_pitch=src_w*Get_Bytes_Per_Pixel(Format);
+		BitmapHandlerClass::Copy_Image(
+			dest_surface,dest_width,dest_height,dest_pitch,dest_format,
+			const_cast<unsigned char*>(Get_Memory_Pointer(level)),src_w,src_h,src_pitch,Format,
+			NULL,0,false,hsv_shift);
 		return;
 	}
 
