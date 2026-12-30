@@ -223,6 +223,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             addressRow.setVisibility(View.GONE);
             return;
         }
+        if (settingsShown) {
+            home();
+            return;
+        }
         if (transfer != null)
             transfer.cancelled = true;
         if (data != null)
@@ -479,6 +483,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     private String launchArgs;
     private boolean homeShown;
     private boolean scanShown;
+    private boolean settingsShown;
     // the footage behind every panel, clear round it and blurred under it (its Frost)
     private Battle battle;
     private volatile List<Servers.Server> servers;
@@ -542,6 +547,9 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
         blocks.addView(homeBlock(getString(R.string.zh_mods_title), modsSummary(), null,
             getString(R.string.zh_mods_choose), false, this::openMods), homeRow());
+
+        blocks.addView(homeBlock("SETTINGS & HUD", settingsSummary(), null,
+            "CUSTOMIZE", false, this::showSettings), homeRow());
 
         blocks.addView(homeBlock(getString(R.string.zh_logs_title), getString(R.string.zh_logs_body), null,
             getString(R.string.zh_logs_share), false, this::shareLogs), homeRow());
@@ -783,6 +791,262 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         String region = s.region.isEmpty() ? "" : " · " + s.region;
         return s.name + region + " · " + getResources().getQuantityString(R.plurals.zh_players, s.players, s.players) + " · " + ping;
     }
+
+    // ---------------------------------------------------------------------------------- settings & hud
+
+    static final String PREF_RENDER_LINES = "pref_render_lines";
+    static final String PREF_PRELOAD_MODE = "pref_preload_mode";
+    static final String PREF_PARTICLE_CAP = "pref_particle_cap";
+    static final String PREF_GPU_OCEAN = "pref_gpu_ocean";
+    static final String PREF_RAIL_ENABLED = "pref_rail_enabled";
+    static final String PREF_RAIL_SIDE = "pref_rail_side";
+    static final String PREF_RAIL_COLS = "pref_rail_cols";
+    static final String PREF_RAIL_SCALE = "pref_rail_scale";
+    static final String PREF_RAIL_FPS = "pref_rail_fps";
+    static final String PREF_RAIL_GROUPS = "pref_rail_groups";
+    static final String PREF_RAIL_MASK = "pref_rail_mask";
+
+    private static final int[] RENDER_LINES_OPTS = { 540, 720, 810, 1080 };
+    private static final int[] PARTICLE_CAP_OPTS = { 400, 800, 1200 };
+    private static final String[] PRELOAD_LABELS = { "Instant (0s)", "Fast (6s Factions)", "Balanced (12s Factions)", "Full (15s All)" };
+    private static final String[] RAIL_SCALE_OPTS = { "small", "medium", "large" };
+    private static final String[] RAIL_SCALE_LABELS = { "Small", "Medium", "Large" };
+    private static final String[] RAIL_SHORTCUT_NAMES = {
+        "BOX Select", "ATK Move", "FRC Fire", "STP Stop", "SCT Scatter",
+        "WPT Waypoint", "WRK Worker", "TYP Type", "ALL Units", "HOM Base",
+        "V1 Mark 1", "V2 Mark 2", "5x Queue"
+    };
+
+    private String settingsSummary() {
+        if (prefs == null)
+            return "720p · Fast Load · Rail: Left (1-Col)";
+        int lines = prefs.getInt(PREF_RENDER_LINES, 720);
+        int preload = prefs.getInt(PREF_PRELOAD_MODE, 1);
+        String preloadShort = preload == 0 ? "Instant Load" : preload == 1 ? "Fast Load" : preload == 2 ? "Balanced Load" : "Full Load";
+        boolean railOn = prefs.getBoolean(PREF_RAIL_ENABLED, true);
+        String railDesc;
+        if (!railOn) {
+            railDesc = "Rail: Off";
+        } else {
+            String side = "right".equals(prefs.getString(PREF_RAIL_SIDE, "left")) ? "Right" : "Left";
+            int cols = prefs.getInt(PREF_RAIL_COLS, 1);
+            railDesc = "Rail: " + side + " (" + cols + "-Col)";
+        }
+        return lines + "p · " + preloadShort + " · " + railDesc;
+    }
+
+    private void showSettings() {
+        newPanel("SETTINGS & HUD", "Performance, loading & customizable Mobile Classic rail");
+        settingsShown = true;
+
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(rows);
+        panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        ((LinearLayout.LayoutParams) scroll.getLayoutParams()).topMargin = look.px(10);
+
+        // --- Performance & Loading ---
+        rows.addView(look.caps(this, "PERFORMANCE & LOADING", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+
+        rows.addView(settingCycleRow("Render Resolution", "Lower raises FPS on heavy battles", () -> prefs.getInt(PREF_RENDER_LINES, 720) + "p", () -> {
+            int cur = prefs.getInt(PREF_RENDER_LINES, 720);
+            int idx = 1;
+            for (int i = 0; i < RENDER_LINES_OPTS.length; i++)
+                if (RENDER_LINES_OPTS[i] == cur) idx = i;
+            prefs.edit().putInt(PREF_RENDER_LINES, RENDER_LINES_OPTS[(idx + 1) % RENDER_LINES_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Match Preload Budget", "Active factions load first; rest stream on demand", () -> {
+            int m = prefs.getInt(PREF_PRELOAD_MODE, 1);
+            return PRELOAD_LABELS[Math.max(0, Math.min(PRELOAD_LABELS.length - 1, m))];
+        }, () -> {
+            int m = (prefs.getInt(PREF_PRELOAD_MODE, 1) + 1) % PRELOAD_LABELS.length;
+            prefs.edit().putInt(PREF_PRELOAD_MODE, m).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Particle Cap", "Lower reduces late-game explosion slowdown", () -> String.valueOf(prefs.getInt(PREF_PARTICLE_CAP, 800)), () -> {
+            int cur = prefs.getInt(PREF_PARTICLE_CAP, 800);
+            int idx = 1;
+            for (int i = 0; i < PARTICLE_CAP_OPTS.length; i++)
+                if (PARTICLE_CAP_OPTS[i] == cur) idx = i;
+            prefs.edit().putInt(PREF_PARTICLE_CAP, PARTICLE_CAP_OPTS[(idx + 1) % PARTICLE_CAP_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Water Rendering", "Analytic fixes main menu Reforged flicker on Mali GPU",
+            () -> prefs.getBoolean(PREF_GPU_OCEAN, false),
+            "GPU FFT", "Analytic (Safe)",
+            v -> prefs.edit().putBoolean(PREF_GPU_OCEAN, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        // --- Floating HUD Shortcut Rail ---
+        rows.addView(look.caps(this, "FLOATING HUD RAIL", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+
+        rows.addView(settingToggleRow("Show Floating Rail", "Scrollable shortcut rail, groups & FPS badge",
+            () -> prefs.getBoolean(PREF_RAIL_ENABLED, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_RAIL_ENABLED, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Rail Dock Side", "Place the rail on the left or right edge",
+            () -> "right".equals(prefs.getString(PREF_RAIL_SIDE, "left")) ? "Right" : "Left",
+            () -> {
+                String next = "right".equals(prefs.getString(PREF_RAIL_SIDE, "left")) ? "left" : "right";
+                prefs.edit().putString(PREF_RAIL_SIDE, next).apply();
+            }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Rail Columns", "1-column scrollable or compact 2-column grid",
+            () -> prefs.getInt(PREF_RAIL_COLS, 1) == 2 ? "2 Columns" : "1 Column",
+            () -> {
+                int next = prefs.getInt(PREF_RAIL_COLS, 1) == 2 ? 1 : 2;
+                prefs.edit().putInt(PREF_RAIL_COLS, next).apply();
+            }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Rail Button Size", "Touch target size for shortcut buttons", () -> {
+            String s = prefs.getString(PREF_RAIL_SCALE, "medium");
+            for (int i = 0; i < RAIL_SCALE_OPTS.length; i++)
+                if (RAIL_SCALE_OPTS[i].equals(s)) return RAIL_SCALE_LABELS[i];
+            return "Medium";
+        }, () -> {
+            String s = prefs.getString(PREF_RAIL_SCALE, "medium");
+            int idx = 1;
+            for (int i = 0; i < RAIL_SCALE_OPTS.length; i++)
+                if (RAIL_SCALE_OPTS[i].equals(s)) idx = i;
+            prefs.edit().putString(PREF_RAIL_SCALE, RAIL_SCALE_OPTS[(idx + 1) % RAIL_SCALE_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("FPS Badge", "Live frame rate counter in the top-left strip",
+            () -> prefs.getBoolean(PREF_RAIL_FPS, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_RAIL_FPS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Control Groups (1-5)", "Tap to select, long-press to assign groups",
+            () -> prefs.getBoolean(PREF_RAIL_GROUPS, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_RAIL_GROUPS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        // --- Shortcut Buttons (2-column toggle grid) ---
+        rows.addView(look.caps(this, "RAIL SHORTCUT BUTTONS", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+
+        for (int i = 0; i < RAIL_SHORTCUT_NAMES.length; i += 2) {
+            LinearLayout pair = new LinearLayout(this);
+            pair.setOrientation(LinearLayout.HORIZONTAL);
+            pair.addView(shortcutChip(i), new LinearLayout.LayoutParams(0, look.px(Look.KEY - 4), 1));
+            View gap = new View(this);
+            pair.addView(gap, new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
+            if (i + 1 < RAIL_SHORTCUT_NAMES.length) {
+                pair.addView(shortcutChip(i + 1), new LinearLayout.LayoutParams(0, look.px(Look.KEY - 4), 1));
+            } else {
+                pair.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            }
+            rows.addView(pair, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, Look.GAP));
+        }
+
+        // --- GPU Driver note ---
+        rows.addView(look.caps(this, "GPU DRIVER INFO", Look.SMALL, Look.MUTED), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+        TextView note = look.text(this, "Custom Turnip drivers are Adreno-only. ARM Mali / MediaTek uses the stock Vulkan driver with built-in engine fixes.", Look.SMALL, Look.MUTED, false);
+        note.setSingleLine(false);
+        rows.addView(note, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+
+        LinearLayout foot = foot();
+        addKey(foot, getString(R.string.zh_back), false, false, this::home);
+        foot.addView(spacer());
+        addKey(foot, "RESET DEFAULTS", false, false, () -> {
+            prefs.edit()
+                .remove(PREF_RENDER_LINES)
+                .remove(PREF_PRELOAD_MODE)
+                .remove(PREF_PARTICLE_CAP)
+                .remove(PREF_GPU_OCEAN)
+                .remove(PREF_RAIL_ENABLED)
+                .remove(PREF_RAIL_SIDE)
+                .remove(PREF_RAIL_COLS)
+                .remove(PREF_RAIL_SCALE)
+                .remove(PREF_RAIL_FPS)
+                .remove(PREF_RAIL_GROUPS)
+                .remove(PREF_RAIL_MASK)
+                .apply();
+            showSettings();
+        });
+        panel.addView(foot, row(ViewGroup.LayoutParams.MATCH_PARENT, Look.PRIMARY_KEY, 12));
+    }
+
+    private interface StringSupplier { String get(); }
+    private interface BoolSupplier { boolean get(); }
+    private interface BoolConsumer { void accept(boolean v); }
+
+    private LinearLayout settingCycleRow(String title, String subtitle, StringSupplier value, Runnable onCycle) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(look.px(14), look.px(8), look.px(14), look.px(8));
+        r.setBackground(look.outline(Look.FRAME));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(look.text(this, title, Look.BODY, Look.WHITE, true), wrap());
+        TextView sub = look.text(this, subtitle, Look.SMALL, Look.MUTED, false);
+        sub.setSingleLine(false);
+        words.addView(sub, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 2));
+        r.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView badge = look.caps(this, value.get(), Look.SMALL, Look.EDGE_LIT);
+        badge.setPadding(look.px(12), look.px(6), look.px(12), look.px(6));
+        badge.setBackground(look.outline(Look.EDGE));
+        r.addView(badge, wrap());
+        r.setOnClickListener(v -> {
+            onCycle.run();
+            badge.setText(value.get());
+        });
+        return r;
+    }
+
+    private LinearLayout settingToggleRow(String title, String subtitle, BoolSupplier get, String onLabel, String offLabel, BoolConsumer set) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(look.px(14), look.px(8), look.px(14), look.px(8));
+        r.setBackground(look.outline(Look.FRAME));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(look.text(this, title, Look.BODY, Look.WHITE, true), wrap());
+        TextView sub = look.text(this, subtitle, Look.SMALL, Look.MUTED, false);
+        sub.setSingleLine(false);
+        words.addView(sub, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 2));
+        r.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        boolean initial = get.get();
+        TextView badge = look.caps(this, initial ? onLabel : offLabel, Look.SMALL, initial ? Look.ACTIVE : Look.MUTED);
+        badge.setPadding(look.px(12), look.px(6), look.px(12), look.px(6));
+        badge.setBackground(look.outline(initial ? Look.ACTIVE : Look.FRAME));
+        r.addView(badge, wrap());
+        r.setOnClickListener(v -> {
+            boolean next = !get.get();
+            set.accept(next);
+            badge.setText(next ? onLabel : offLabel);
+            badge.setTextColor(next ? Look.ACTIVE : Look.MUTED);
+            badge.setBackground(look.outline(next ? Look.ACTIVE : Look.FRAME));
+        });
+        return r;
+    }
+
+    private LinearLayout shortcutChip(final int bitIndex) {
+        final int bit = 1 << bitIndex;
+        boolean on = (prefs.getInt(PREF_RAIL_MASK, 0x1FFF) & bit) != 0;
+        LinearLayout chip = new LinearLayout(this);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(look.px(12), 0, look.px(12), 0);
+        chip.setBackground(look.outline(on ? Look.EDGE_LIT : Look.FRAME));
+        TextView label = look.text(this, RAIL_SHORTCUT_NAMES[bitIndex], Look.SMALL, on ? Look.WHITE : Look.MUTED, true);
+        chip.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView state = look.caps(this, on ? "ON" : "OFF", Look.SMALL, on ? Look.ACTIVE : Look.MUTED);
+        chip.addView(state, wrap());
+        chip.setOnClickListener(v -> {
+            int mask = prefs.getInt(PREF_RAIL_MASK, 0x1FFF);
+            boolean nextOn = (mask & bit) == 0;
+            mask = nextOn ? (mask | bit) : (mask & ~bit);
+            prefs.edit().putInt(PREF_RAIL_MASK, mask).apply();
+            chip.setBackground(look.outline(nextOn ? Look.EDGE_LIT : Look.FRAME));
+            label.setTextColor(nextOn ? Look.WHITE : Look.MUTED);
+            state.setText(nextOn ? "ON" : "OFF");
+            state.setTextColor(nextOn ? Look.ACTIVE : Look.MUTED);
+        });
+        return chip;
+    }
+
+    // ---------------------------------------------------------------------------------- servers
 
     /** Every server the site lists, the picked one lit; a tap on one that answers picks it and goes back home. */
     private void showServers() {
@@ -1590,6 +1854,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         homeShown = false;
         scanShown = false;
         modsShown = false;
+        settingsShown = false;
         modProgressViews.clear();
         panelFits = false;
         panel = new LinearLayout(this);

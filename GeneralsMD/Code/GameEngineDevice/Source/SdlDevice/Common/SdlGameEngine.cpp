@@ -19,6 +19,7 @@
 // SdlGameEngine.cpp: see SdlGameEngine.h.
 
 #include "PreRTS.h"
+#include <cstdlib>
 
 #include "Common/MessageStream.h"
 #include "Common/PlayerList.h"
@@ -638,14 +639,23 @@ static const Int ANDROID_RENDER_LINES = 720;
 static void capRenderSize( void )
 {
 	GlobalData *data = TheWritableGlobalData;
-	if (data == NULL || data->m_yResolution <= ANDROID_RENDER_LINES || data->m_xResolution <= 0)
+	if (data == NULL || data->m_xResolution <= 0)
 		return;
-	const Int width = (Int)(((Int64)data->m_xResolution * ANDROID_RENDER_LINES + data->m_yResolution / 2)
+	Int maxLines = ANDROID_RENDER_LINES;
+	if (const char *env = std::getenv("ZH_ANDROID_RENDER_LINES"))
+	{
+		const int parsed = std::atoi(env);
+		if (parsed >= 480 && parsed <= 1080)
+			maxLines = parsed;
+	}
+	if (data->m_yResolution <= maxLines)
+		return;
+	const Int width = (Int)(((Int64)data->m_xResolution * maxLines + data->m_yResolution / 2)
 		/ data->m_yResolution) & ~1;
 	DEBUG_LOG(( "SdlGameEngine: %dx%d capped to %dx%d\n", data->m_xResolution, data->m_yResolution, width,
-		ANDROID_RENDER_LINES ));
+		maxLines ));
 	data->m_xResolution = width;
-	data->m_yResolution = ANDROID_RENDER_LINES;
+	data->m_yResolution = maxLines;
 }
 #endif
 

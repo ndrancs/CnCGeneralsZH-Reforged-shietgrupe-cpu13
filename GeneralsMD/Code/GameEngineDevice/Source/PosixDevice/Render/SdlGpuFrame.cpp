@@ -577,6 +577,11 @@ bool SdlGpuFrame::Fail_Ocean(const char *reason)
 bool SdlGpuFrame::Create_Ocean(WaterFftSpectrum::Configuration configuration, bool clean)
 {
 	using namespace WaterFftSpectrum;
+#ifdef __ANDROID__
+	const char *gpuOcean = getenv("ZH_ANDROID_GPU_OCEAN");
+	if (gpuOcean == NULL || gpuOcean[0] != '1')
+		return Fail_Ocean("GPU FFT ocean disabled on Android (Mali CSF 6xRGBA32F MRT fault workaround)");
+#endif
 	if (FailNextOceanRebuild) { FailNextOceanRebuild = false; return Fail_Ocean("injected rebuild failure"); }
 	const unsigned Resolution = configuration.resolution, Phases = configuration.phases;
 	const SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER;

@@ -2,6 +2,7 @@ package io.github.olcayseygan.zerohourreforged;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Environment;
 import android.system.ErrnoException;
@@ -132,6 +133,33 @@ public class ZeroHourActivity extends SDLActivity {
         try {
             Os.setenv("HOME", data, true);
             Os.setenv("XDG_DATA_HOME", data, true);
+            SharedPreferences prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+            int renderLines = prefs.getInt(LauncherActivity.PREF_RENDER_LINES, 720);
+            int preloadMode = prefs.getInt(LauncherActivity.PREF_PRELOAD_MODE, 1);
+            int preloadMs = preloadMode == 0 ? 0 : preloadMode == 1 ? 6000 : preloadMode == 2 ? 12000 : 15000;
+            boolean preloadOther = (preloadMode == 3);
+            int particleCap = prefs.getInt(LauncherActivity.PREF_PARTICLE_CAP, 800);
+            boolean gpuOcean = prefs.getBoolean(LauncherActivity.PREF_GPU_OCEAN, false);
+            boolean railEnabled = prefs.getBoolean(LauncherActivity.PREF_RAIL_ENABLED, true);
+            String railSide = prefs.getString(LauncherActivity.PREF_RAIL_SIDE, "left");
+            int railCols = prefs.getInt(LauncherActivity.PREF_RAIL_COLS, 1);
+            String railScale = prefs.getString(LauncherActivity.PREF_RAIL_SCALE, "medium");
+            boolean railFps = prefs.getBoolean(LauncherActivity.PREF_RAIL_FPS, true);
+            boolean railGroups = prefs.getBoolean(LauncherActivity.PREF_RAIL_GROUPS, true);
+            int railMask = prefs.getInt(LauncherActivity.PREF_RAIL_MASK, 0x1FFF);
+
+            Os.setenv("ZH_ANDROID_RENDER_LINES", String.valueOf(renderLines), true);
+            Os.setenv("ZH_ANDROID_PRELOAD_MS", String.valueOf(preloadMs), true);
+            Os.setenv("ZH_ANDROID_PRELOAD_OTHER", preloadOther ? "1" : "0", true);
+            Os.setenv("ZH_ANDROID_PARTICLE_CAP", String.valueOf(particleCap), true);
+            Os.setenv("ZH_ANDROID_GPU_OCEAN", gpuOcean ? "1" : "0", true);
+            Os.setenv("ZH_RAIL_ENABLED", railEnabled ? "1" : "0", true);
+            Os.setenv("ZH_RAIL_SIDE", railSide != null ? railSide : "left", true);
+            Os.setenv("ZH_RAIL_COLS", String.valueOf(railCols), true);
+            Os.setenv("ZH_RAIL_SCALE", railScale != null ? railScale : "medium", true);
+            Os.setenv("ZH_RAIL_FPS", railFps ? "1" : "0", true);
+            Os.setenv("ZH_RAIL_GROUPS", railGroups ? "1" : "0", true);
+            Os.setenv("ZH_RAIL_MASK", String.valueOf(railMask), true);
         } catch (ErrnoException e) {
             Log.e(TAG, "cannot set the game's environment", e);
         }

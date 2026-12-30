@@ -22,6 +22,7 @@
 // The table described in OptionsCatalog.h, and the four passes over it.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include <cstdlib>
 
 #include "Common/OptionsCatalog.h"
 #include "Common/AudioAffect.h"
@@ -2042,6 +2043,14 @@ Int phoneTextureFilteringEntryCount( void )
 
 Int phoneMaxParticleCount( void )
 {
+#ifdef __ANDROID__
+	if( const char *env = std::getenv( "ZH_ANDROID_PARTICLE_CAP" ) )
+	{
+		const int parsed = std::atoi( env );
+		if( parsed >= 200 && parsed <= 2000 )
+			return (Int)parsed;
+	}
+#endif
 	return CpuClusters_isWeakPhone() ? (Int)WEAK_PHONE_MAX_PARTICLE_COUNT : (Int)PHONE_MAX_PARTICLE_COUNT;
 }
 

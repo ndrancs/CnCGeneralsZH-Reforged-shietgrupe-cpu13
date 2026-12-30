@@ -32,6 +32,7 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <utility>
@@ -2142,14 +2143,32 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	Int exactPreloaded = 0;
 	Int basePreloaded = 0;
 	Int otherPreloaded = 0;
+	Int preloadBudgetMs = 6000;
+	if( const char *envMs = std::getenv( "ZH_ANDROID_PRELOAD_MS" ) )
+	{
+		char *endPtr = NULL;
+		const long parsed = std::strtol( envMs, &endPtr, 10 );
+		if( endPtr != envMs && parsed >= 0 && parsed <= 30000 )
+			preloadBudgetMs = (Int)parsed;
+	}
+	Bool preloadOther = FALSE;
+	if( const char *envOther = std::getenv( "ZH_ANDROID_PRELOAD_OTHER" ) )
+	{
+		preloadOther = ( envOther[0] == '1' );
+	}
 	auto preloadTier = [&]( const std::vector<std::pair<const ThingTemplate *, Int>> &tier, Int &tierCount )
 	{
+		if( preloadBudgetMs <= 0 )
+		{
+			preloadBudgetHit = TRUE;
+			return;
+		}
 		for( size_t i = 0; i < tier.size(); ++i )
 		{
 			if( !TheGlobalData->m_preloadEverything && preloadFreq )
 			{
 				const double elapsedMs = (double)(Clock_Ticks() - preloadStart) * 1000.0 / (double)preloadFreq;
-				if( elapsedMs >= 12000.0 )
+				if( elapsedMs >= (double)preloadBudgetMs )
 				{
 					preloadBudgetHit = TRUE;
 					break;
@@ -2168,15 +2187,23 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 			}
 		}
 	};
-	preloadTier( tierExact, exactPreloaded );
-	if( !preloadBudgetHit )
-		preloadTier( tierBase, basePreloaded );
-	if( !preloadBudgetHit )
-		preloadTier( tierOther, otherPreloaded );
-	DEBUG_LOG(("PRELOAD: Android exact=%d/%zu base=%d/%zu other=%d/%zu (budgetHit=%d)\n",
-		exactPreloaded, tierExact.size(), basePreloaded, tierBase.size(), otherPreloaded, tierOther.size(), preloadBudgetHit ? 1 : 0));
+	if( preloadBudgetMs > 0 || TheGlobalData->m_preloadEverything )
+	{
+		preloadTier( tierExact, exactPreloaded );
+		if( !preloadBudgetHit )
+			preloadTier( tierBase, basePreloaded );
+		if( preloadOther && !preloadBudgetHit )
+			preloadTier( tierOther, otherPreloaded );
+	}
+	else
+	{
+		preloadBudgetHit = TRUE;
+	}
+	DEBUG_LOG(("PRELOAD: Android exact=%d/%zu base=%d/%zu other=%d/%zu (budgetMs=%d preloadOther=%d budgetHit=%d)\n",
+		exactPreloaded, tierExact.size(), basePreloaded, tierBase.size(), otherPreloaded, tierOther.size(),
+		preloadBudgetMs, preloadOther ? 1 : 0, preloadBudgetHit ? 1 : 0));
 	if( preloadBudgetHit )
-		DEBUG_LOG(("PRELOAD: Android 12000 ms budget reached; remaining templates load on demand\n"));
+		DEBUG_LOG(("PRELOAD: Android %d ms budget reached; remaining templates load on demand\n", preloadBudgetMs));
 #else
 	for( tTemplate = TheThingFactory->firstTemplate();
 			 tTemplate;
