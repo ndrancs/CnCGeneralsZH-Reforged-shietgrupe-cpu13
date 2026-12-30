@@ -4662,7 +4662,7 @@ void W3DVolumetricShadowManager::renderSceneShadowMap( CameraClass &sceneCamera,
 	Direct3D11_Set_Ray_Traced_Shadows( false );
 #endif
 #ifdef __ANDROID__
-	const Int mapLevel = (Int)SHADOW_QUALITY_LOW;
+	const Int mapLevel = 0;
 #else
 	const Int mapLevel = (std::min)( TheGlobalData->m_shadowQuality, (Int)SHADOW_QUALITY_HIGH );
 #endif
@@ -4784,7 +4784,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		 Traced keeps High's.  The filter below is held in ground units against the 2048 map, so a level
 		 changes how sharp an edge is and not how wide its penumbra is. */
 #ifdef __ANDROID__
-	const Int mapLevel = (Int)SHADOW_QUALITY_LOW;
+	const Int mapLevel = 0;
 #else
 	const Int mapLevel = (std::min)( TheGlobalData->m_shadowQuality, (Int)SHADOW_QUALITY_HIGH );
 #endif
