@@ -294,7 +294,14 @@ SdlGpuFrame * SdlGpuFrame::Create(RenderWindow window, unsigned int width, unsig
 			return SDL_GPUTextureSupportsFormat(frame->GpuDevice, format, type, usage);
 		});
 	frame->DepthFormat = depth.Format;
+#ifdef __ANDROID__
+	// Mali CSF (Android Vulkan) raises GROUP_ERROR_FATAL (DATA_INVALID_FAULT) when
+	// sampling combined depth-stencil (D24S8/D32S8) / R32_FLOAT scene-depth snapshots
+	// in Reforged Graphics passes, causing severe flickering and 20-40ms queue stalls.
+	frame->DepthSampleable = false;
+#else
 	frame->DepthSampleable = depth.Sampleable;
+#endif
 	if (frame->DepthFormat == SDL_GPU_TEXTUREFORMAT_INVALID) {
 		error = "no supported depth/stencil render-target format";
 		delete frame;

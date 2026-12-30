@@ -633,7 +633,7 @@ GameLogic *SdlGameEngine::createGameLogic( void ) { return NEW W3DGameLogic; }
 	 before the display is made: after Options.ini (a first run's native size included, Monitors.h) and
 	 after the command line. */
 #ifdef __ANDROID__
-static const Int ANDROID_RENDER_LINES = 1080;
+static const Int ANDROID_RENDER_LINES = 810;
 
 static void capRenderSize( void )
 {
