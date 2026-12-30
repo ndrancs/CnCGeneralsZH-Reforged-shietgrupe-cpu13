@@ -9,6 +9,15 @@
 bool SdlGpuFrame::Sun_Shadow_Target(unsigned int size, SdlTarget &target, std::string &error)
 {
 	target = {};
+#ifdef __ANDROID__
+	// Mali CSF (Android Vulkan) raises GROUP_ERROR_FATAL (DATA_INVALID_FAULT) when
+	// sampling a D32_FLOAT depth-target texture in the main scene pass, causing screen
+	// flicker, black terrain, and 10-22ms GPU queue reset stalls.
+	// Returning false cleanly falls back to legacy Generals shadows (decals/volumes).
+	(void)size;
+	error = "sun shadow depth sampling disabled on Android (Mali CSF fault workaround)";
+	return false;
+#endif
 	const SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 	const SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
 	if (size == 0 || size > 8192 || !SDL_GPUTextureSupportsFormat(GpuDevice, format, SDL_GPU_TEXTURETYPE_2D, usage)) {
