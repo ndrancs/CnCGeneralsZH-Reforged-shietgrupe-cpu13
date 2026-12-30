@@ -59,6 +59,9 @@ void ClassicTouch_perFrame( void );
 /// Draws the Mobile Classic floating HUD shortcut rail, control groups, and live FPS badge.
 void ClassicTouch_draw( void );
 
+/// Triggers a short haptic vibration pulse on Android (no-op on desktop).
+void ClassicTouch_hapticPulse( Int durationMs );
+
 /// Drives ClassicTouch_perFrame from MSG_FRAME_TICK, beside the other client translators.
 class ClassicTouchTranslator : public GameMessageTranslator
 {

@@ -258,6 +258,8 @@ enum RailAction
 	RAIL_BOOKMARK_1,
 	RAIL_BOOKMARK_2,
 	RAIL_QUEUE_5X,
+	RAIL_GUARD,
+	RAIL_PAUSE,
 	RAIL_GROUP_1,
 	RAIL_GROUP_2,
 	RAIL_GROUP_3,
@@ -273,7 +275,7 @@ struct RailButton
 	Bool supportsLongPress;
 };
 
-static const Int RAIL_MAX_BUTTONS = 24;
+static const Int RAIL_MAX_BUTTONS = 28;
 static const UnsignedInt RAIL_LONG_PRESS_MS = 450;
 
 struct RailConfig
@@ -283,6 +285,8 @@ struct RailConfig
 	Bool rightDocked;
 	Int cols;
 	Real scale;
+	Int alpha;
+	Bool haptics;
 	Bool showFps;
 	Bool showGroups;
 	UnsignedInt mask;
@@ -310,7 +314,9 @@ static const RailShortcutDef s_railShortcuts[] =
 	{ RAIL_VIEW_HOME,       "HOM", FALSE, 1u << 9 },
 	{ RAIL_BOOKMARK_1,      "V1",  TRUE,  1u << 10 },
 	{ RAIL_BOOKMARK_2,      "V2",  TRUE,  1u << 11 },
-	{ RAIL_QUEUE_5X,        "5x",  FALSE, 1u << 12 }
+	{ RAIL_QUEUE_5X,        "5x",  FALSE, 1u << 12 },
+	{ RAIL_GUARD,           "GRD", FALSE, 1u << 13 },
+	{ RAIL_PAUSE,           "PAU", FALSE, 1u << 14 }
 };
 static const Int RAIL_SHORTCUT_COUNT = (Int)( sizeof( s_railShortcuts ) / sizeof( s_railShortcuts[0] ) );
 
@@ -353,9 +359,11 @@ static void loadRailConfig( void )
 	s_rail.config.rightDocked = FALSE;
 	s_rail.config.cols = 1;
 	s_rail.config.scale = 1.0f;
+	s_rail.config.alpha = 185;
+	s_rail.config.haptics = TRUE;
 	s_rail.config.showFps = TRUE;
 	s_rail.config.showGroups = TRUE;
-	s_rail.config.mask = 0x1FFFu;
+	s_rail.config.mask = 0x7FFFu;
 
 	if( const char *env = getenv( "ZH_RAIL_ENABLED" ) )
 		s_rail.config.enabled = ( env[0] != '0' );
@@ -372,6 +380,17 @@ static void loadRailConfig( void )
 		else
 			s_rail.config.scale = 1.0f;
 	}
+	if( const char *env = getenv( "ZH_RAIL_ALPHA" ) )
+	{
+		if( strcmp( env, "low" ) == 0 )
+			s_rail.config.alpha = 115;
+		else if( strcmp( env, "high" ) == 0 )
+			s_rail.config.alpha = 235;
+		else
+			s_rail.config.alpha = 185;
+	}
+	if( const char *env = getenv( "ZH_RAIL_HAPTICS" ) )
+		s_rail.config.haptics = ( env[0] != '0' );
 	if( const char *env = getenv( "ZH_RAIL_FPS" ) )
 		s_rail.config.showFps = ( env[0] != '0' );
 	if( const char *env = getenv( "ZH_RAIL_GROUPS" ) )
@@ -381,7 +400,7 @@ static void loadRailConfig( void )
 		char *endPtr = NULL;
 		const unsigned long parsed = strtoul( env, &endPtr, 0 );
 		if( endPtr != env )
-			s_rail.config.mask = (UnsignedInt)( parsed & 0x1FFFu );
+			s_rail.config.mask = (UnsignedInt)( parsed & 0x7FFFu );
 	}
 }
 
@@ -630,6 +649,12 @@ static void fireRailTap( RailAction action )
 		case RAIL_QUEUE_5X:
 			s_rail.queue5xArmed = !s_rail.queue5xArmed;
 			break;
+		case RAIL_GUARD:
+			pushMeta( GameMessage::MSG_META_TOGGLE_GUARD );
+			break;
+		case RAIL_PAUSE:
+			pushMeta( GameMessage::MSG_META_TOGGLE_PAUSE );
+			break;
 		case RAIL_GROUP_1:
 		case RAIL_GROUP_2:
 		case RAIL_GROUP_3:
@@ -656,6 +681,10 @@ static void fireRailTap( RailAction action )
 	}
 	s_rail.flashAction = action;
 	s_rail.flashUntilMs = Clock_Milliseconds() + 180;
+#ifdef __ANDROID__
+	if( s_rail.config.haptics )
+		ClassicTouch_hapticPulse( 10 );
+#endif
 }
 
 static void fireRailLongPress( RailAction action )
@@ -678,6 +707,10 @@ static void fireRailLongPress( RailAction action )
 	}
 	s_rail.flashAction = action;
 	s_rail.flashUntilMs = Clock_Milliseconds() + 400;
+#ifdef __ANDROID__
+	if( s_rail.config.haptics )
+		ClassicTouch_hapticPulse( 28 );
+#endif
 }
 
 static DisplayString *railString( Int slot, const char *ascii, GameFont *font )
@@ -1964,10 +1997,13 @@ void ClassicTouch_draw( void )
 	const Color dropColor = GameMakeColor( 0, 0, 0, 220 );
 
 	// Subtle backdrop panel behind the expanded floating rail
+	const Int baseAlpha = s_rail.config.alpha;
+	const Int activeAlpha = ( baseAlpha + 40 > 245 ) ? 245 : ( baseAlpha + 40 );
+	const Int panelAlpha = ( baseAlpha * 145 ) / 185;
 	if( !s_rail.collapsed && s_rail.panelW > 0 && s_rail.panelH > 0 )
 	{
 		TheDisplay->drawFillRect( s_rail.panelX, s_rail.panelY, s_rail.panelW, s_rail.panelH,
-			GameMakeColor( 10, 14, 20, 145 ) );
+			GameMakeColor( 10, 14, 20, panelAlpha ) );
 		TheDisplay->drawOpenRect( s_rail.panelX, s_rail.panelY, s_rail.panelW, s_rail.panelH,
 			1.0f, GameMakeColor( 90, 115, 145, 160 ) );
 
@@ -2003,31 +2039,31 @@ void ClassicTouch_draw( void )
 		const Bool boxActive = ( b.action == RAIL_BOX_SELECT && s_rail.boxSelectArmed );
 		const Bool q5xActive = ( b.action == RAIL_QUEUE_5X && s_rail.queue5xArmed );
 
-		Color fill = GameMakeColor( 18, 24, 34, 185 );
+		Color fill = GameMakeColor( 18, 24, 34, baseAlpha );
 		Color border = GameMakeColor( 105, 130, 160, 175 );
 		Color textColor = GameMakeColor( 232, 238, 246, 255 );
 
 		if( atkActive || q5xActive )
 		{
-			fill = GameMakeColor( 140, 88, 12, 225 );
+			fill = GameMakeColor( 140, 88, 12, activeAlpha );
 			border = GameMakeColor( 255, 190, 64, 245 );
 			textColor = GameMakeColor( 255, 240, 195, 255 );
 		}
 		else if( frcActive )
 		{
-			fill = GameMakeColor( 150, 38, 24, 225 );
+			fill = GameMakeColor( 150, 38, 24, activeAlpha );
 			border = GameMakeColor( 255, 110, 75, 245 );
 			textColor = GameMakeColor( 255, 228, 218, 255 );
 		}
 		else if( boxActive || wptActive )
 		{
-			fill = GameMakeColor( 14, 102, 128, 225 );
+			fill = GameMakeColor( 14, 102, 128, activeAlpha );
 			border = GameMakeColor( 40, 224, 255, 245 );
 			textColor = GameMakeColor( 220, 250, 255, 255 );
 		}
 		else if( flashing || pressed )
 		{
-			fill = GameMakeColor( 128, 100, 24, 225 );
+			fill = GameMakeColor( 128, 100, 24, activeAlpha );
 			border = GameMakeColor( 255, 214, 88, 255 );
 		}
 

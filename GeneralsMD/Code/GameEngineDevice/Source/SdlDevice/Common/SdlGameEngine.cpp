@@ -404,6 +404,22 @@ static void setMatchKeepAlive( Bool on )
 	DEBUG_LOG(( "SdlGameEngine: network match keep-alive %s\n", on ? "on" : "off" ));
 }
 
+void ClassicTouch_hapticPulse( Int durationMs )
+{
+	JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	jobject activity = (jobject)SDL_GetAndroidActivity();
+	if (env == NULL || activity == NULL)
+		return;
+	jclass type = env->GetObjectClass( activity );
+	jmethodID method = env->GetMethodID( type, "hapticPulse", "(I)V" );
+	if (method != NULL && !env->ExceptionCheck())
+		env->CallVoidMethod( activity, method, (jint)durationMs );
+	if (env->ExceptionCheck())
+		env->ExceptionClear();
+	env->DeleteLocalRef( type );
+	env->DeleteLocalRef( activity );
+}
+
 /* Behind another app: a single player match, a skirmish or a replay pauses as the quit menu pauses it,
 	 a network match plays on (its peers cannot wait) under a foreground service, the sound goes quiet in
 	 both, and the GPU lets go of the surface Android is taking away.  A match already paused stays the

@@ -3,8 +3,12 @@ package io.github.olcayseygan.zerohourreforged;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -149,9 +153,11 @@ public class ZeroHourActivity extends SDLActivity {
             String railSide = prefs.getString(LauncherActivity.PREF_RAIL_SIDE, "left");
             int railCols = prefs.getInt(LauncherActivity.PREF_RAIL_COLS, 1);
             String railScale = prefs.getString(LauncherActivity.PREF_RAIL_SCALE, "medium");
+            String railAlpha = prefs.getString(LauncherActivity.PREF_RAIL_ALPHA, "medium");
+            boolean railHaptics = prefs.getBoolean(LauncherActivity.PREF_RAIL_HAPTICS, true);
             boolean railFps = prefs.getBoolean(LauncherActivity.PREF_RAIL_FPS, true);
             boolean railGroups = prefs.getBoolean(LauncherActivity.PREF_RAIL_GROUPS, true);
-            int railMask = prefs.getInt(LauncherActivity.PREF_RAIL_MASK, 0x1FFF);
+            int railMask = prefs.getInt(LauncherActivity.PREF_RAIL_MASK, 0x7FFF);
 
             Os.setenv("ZH_ANDROID_RENDER_LINES", String.valueOf(renderLines), true);
             Os.setenv("ZH_ANDROID_PRELOAD_MS", String.valueOf(preloadMs), true);
@@ -167,6 +173,8 @@ public class ZeroHourActivity extends SDLActivity {
             Os.setenv("ZH_RAIL_SIDE", railSide != null ? railSide : "left", true);
             Os.setenv("ZH_RAIL_COLS", String.valueOf(railCols), true);
             Os.setenv("ZH_RAIL_SCALE", railScale != null ? railScale : "medium", true);
+            Os.setenv("ZH_RAIL_ALPHA", railAlpha != null ? railAlpha : "medium", true);
+            Os.setenv("ZH_RAIL_HAPTICS", railHaptics ? "1" : "0", true);
             Os.setenv("ZH_RAIL_FPS", railFps ? "1" : "0", true);
             Os.setenv("ZH_RAIL_GROUPS", railGroups ? "1" : "0", true);
             Os.setenv("ZH_RAIL_MASK", String.valueOf(railMask), true);
@@ -216,6 +224,23 @@ public class ZeroHourActivity extends SDLActivity {
      * Starting from the background needs Android's short grace after the activity left the screen; outside it
      * the start is refused and the match runs on as before.
      */
+    public void hapticPulse(int durationMs) {
+        try {
+            int ms = Math.max(4, Math.min(durationMs, 80));
+            Vibrator vibrator = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager manager = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (manager != null)
+                    vibrator = manager.getDefaultVibrator();
+            } else {
+                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator != null && vibrator.hasVibrator())
+                vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void setMatchKeepAlive(boolean on) {
         Intent service = new Intent(this, MatchKeepAliveService.class);
         try {
