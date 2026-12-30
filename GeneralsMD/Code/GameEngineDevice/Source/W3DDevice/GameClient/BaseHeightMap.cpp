@@ -4256,16 +4256,18 @@ void BaseHeightMapRenderObjClass::relightSkirtChunks(Int maxChunks)
 			}
 		}
 		if (chunk.vertices != NULL && !chunk.baseVerts.empty()) {
-			DX8VertexBufferClass::WriteLockClass lock(chunk.vertices);
-			VERTEX_FORMAT *dst = (VERTEX_FORMAT *)lock.Get_Vertex_Array();
-			if (dst != NULL)
-				memcpy(dst, &chunk.baseVerts[0], chunk.baseVerts.size() * sizeof(VERTEX_FORMAT));
+			DX8VertexBufferClass *fresh = makeSkirtVertices(chunk.baseVerts);
+			if (fresh != NULL) {
+				REF_PTR_RELEASE(chunk.vertices);
+				chunk.vertices = fresh;
+			}
 		}
 		if (chunk.blendVertices != NULL && !chunk.blendVerts.empty()) {
-			DX8VertexBufferClass::WriteLockClass lock(chunk.blendVertices);
-			VERTEX_FORMAT *dst = (VERTEX_FORMAT *)lock.Get_Vertex_Array();
-			if (dst != NULL)
-				memcpy(dst, &chunk.blendVerts[0], chunk.blendVerts.size() * sizeof(VERTEX_FORMAT));
+			DX8VertexBufferClass *fresh = makeSkirtVertices(chunk.blendVerts);
+			if (fresh != NULL) {
+				REF_PTR_RELEASE(chunk.blendVertices);
+				chunk.blendVertices = fresh;
+			}
 		}
 		++done;
 	}
@@ -4699,27 +4701,29 @@ void BaseHeightMapRenderObjClass::drawSkirt(RenderInfoClass &rinfo)
 		buildSkirt();
 	} else if (m_skirtLightStale) {
 #ifdef __ANDROID__
-		Bool needRelight = !m_skirtBuiltLightValid || TheGlobalData == NULL;
-		if (!needRelight) {
-			const RGBColor &amb = TheGlobalData->m_terrainAmbient[0];
-			const RGBColor &diff = TheGlobalData->m_terrainDiffuse[0];
-			const Real delta = fabsf(amb.red - m_skirtBuiltLight[0]) + fabsf(amb.green - m_skirtBuiltLight[1])
-				+ fabsf(amb.blue - m_skirtBuiltLight[2]) + fabsf(diff.red - m_skirtBuiltLight[3])
-				+ fabsf(diff.green - m_skirtBuiltLight[4]) + fabsf(diff.blue - m_skirtBuiltLight[5]);
-			needRelight = (delta >= 0.04f);
+		if (!m_skirtRelightActive) {
+			Bool needRelight = !m_skirtBuiltLightValid || TheGlobalData == NULL;
+			if (!needRelight) {
+				const RGBColor &amb = TheGlobalData->m_terrainAmbient[0];
+				const RGBColor &diff = TheGlobalData->m_terrainDiffuse[0];
+				const Real delta = fabsf(amb.red - m_skirtBuiltLight[0]) + fabsf(amb.green - m_skirtBuiltLight[1])
+					+ fabsf(amb.blue - m_skirtBuiltLight[2]) + fabsf(diff.red - m_skirtBuiltLight[3])
+					+ fabsf(diff.green - m_skirtBuiltLight[4]) + fabsf(diff.blue - m_skirtBuiltLight[5]);
+				needRelight = (delta >= 0.08f);
+			}
+			if (needRelight) {
+				m_skirtRelightCursor = 0;
+				m_skirtRelightActive = TRUE;
+			}
+			m_skirtLightStale = FALSE;
 		}
-		if (needRelight) {
-			m_skirtRelightCursor = 0;
-			m_skirtRelightActive = TRUE;
-		}
-		m_skirtLightStale = FALSE;
 #else
 		buildSkirt();
 #endif
 	}
 #ifdef __ANDROID__
 	if (m_skirtRelightActive && !m_skirtChunks.empty())
-		relightSkirtChunks(4);
+		relightSkirtChunks(2);
 #endif
 	if (m_skirtChunks.empty() || m_skirtIndices == NULL)
 		return;

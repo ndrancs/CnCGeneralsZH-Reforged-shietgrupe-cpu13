@@ -1977,7 +1977,8 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	// already and the tick loads no model (LOGIC-THREAD.md M8)
 #ifdef __ANDROID__
 	std::set<AsciiString> activeSides;
-	std::set<AsciiString> prioritySides;
+	std::set<AsciiString> exactSides;
+	std::set<AsciiString> baseSides;
 	if( ThePlayerList != NULL )
 	{
 		for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
@@ -1992,17 +1993,19 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 					activeSides.insert( s );
 					if( s != "civilian" && s != "observer" && s != "neutral" )
 					{
-						prioritySides.insert( s );
-						if( strstr( s.str(), "america" ) != NULL )
-							prioritySides.insert( AsciiString( "america" ) );
-						if( strstr( s.str(), "china" ) != NULL )
-							prioritySides.insert( AsciiString( "china" ) );
-						if( strstr( s.str(), "gla" ) != NULL )
-							prioritySides.insert( AsciiString( "gla" ) );
+						exactSides.insert( s );
+						if( strstr( s.str(), "america" ) != NULL && s != "america" )
+							baseSides.insert( AsciiString( "america" ) );
+						if( strstr( s.str(), "china" ) != NULL && s != "china" )
+							baseSides.insert( AsciiString( "china" ) );
+						if( strstr( s.str(), "gla" ) != NULL && s != "gla" )
+							baseSides.insert( AsciiString( "gla" ) );
 					}
 				}
 			}
 		}
+		for( std::set<AsciiString>::const_iterator it = exactSides.begin(); it != exactSides.end(); ++it )
+			baseSides.erase( *it );
 	}
 	auto preloads = [&activeSides]( const ThingTemplate *candidate )
 	{
@@ -2051,8 +2054,9 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	};
 	std::vector<Int> templateWeights;
 #ifdef __ANDROID__
-	std::vector<std::pair<const ThingTemplate *, Int>> tierA;
-	std::vector<std::pair<const ThingTemplate *, Int>> tierB;
+	std::vector<std::pair<const ThingTemplate *, Int>> tierExact;
+	std::vector<std::pair<const ThingTemplate *, Int>> tierBase;
+	std::vector<std::pair<const ThingTemplate *, Int>> tierOther;
 	Int androidConsidered = 0;
 #endif
 	Drawable *draw;
@@ -2084,10 +2088,12 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		{
 			AsciiString ownerSide = tTemplate->getDefaultOwningSide();
 			ownerSide.toLower();
-			if( prioritySides.empty() || prioritySides.find( ownerSide ) != prioritySides.end() )
-				tierA.push_back( std::make_pair( tTemplate, weight ) );
+			if( exactSides.empty() || exactSides.find( ownerSide ) != exactSides.end() )
+				tierExact.push_back( std::make_pair( tTemplate, weight ) );
+			else if( baseSides.find( ownerSide ) != baseSides.end() )
+				tierBase.push_back( std::make_pair( tTemplate, weight ) );
 			else
-				tierB.push_back( std::make_pair( tTemplate, weight ) );
+				tierOther.push_back( std::make_pair( tTemplate, weight ) );
 		}
 #else
 		templateWeights.push_back( weight );
@@ -2133,7 +2139,8 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		}
 	}
 	Bool preloadBudgetHit = FALSE;
-	Int priorityPreloaded = 0;
+	Int exactPreloaded = 0;
+	Int basePreloaded = 0;
 	Int otherPreloaded = 0;
 	auto preloadTier = [&]( const std::vector<std::pair<const ThingTemplate *, Int>> &tier, Int &tierCount )
 	{
@@ -2161,11 +2168,13 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 			}
 		}
 	};
-	preloadTier( tierA, priorityPreloaded );
+	preloadTier( tierExact, exactPreloaded );
 	if( !preloadBudgetHit )
-		preloadTier( tierB, otherPreloaded );
-	DEBUG_LOG(("PRELOAD: Android priority=%d/%zu other=%d/%zu (budgetHit=%d)\n",
-		priorityPreloaded, tierA.size(), otherPreloaded, tierB.size(), preloadBudgetHit ? 1 : 0));
+		preloadTier( tierBase, basePreloaded );
+	if( !preloadBudgetHit )
+		preloadTier( tierOther, otherPreloaded );
+	DEBUG_LOG(("PRELOAD: Android exact=%d/%zu base=%d/%zu other=%d/%zu (budgetHit=%d)\n",
+		exactPreloaded, tierExact.size(), basePreloaded, tierBase.size(), otherPreloaded, tierOther.size(), preloadBudgetHit ? 1 : 0));
 	if( preloadBudgetHit )
 		DEBUG_LOG(("PRELOAD: Android 12000 ms budget reached; remaining templates load on demand\n"));
 #else

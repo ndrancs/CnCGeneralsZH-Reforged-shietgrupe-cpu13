@@ -4661,7 +4661,11 @@ void W3DVolumetricShadowManager::renderSceneShadowMap( CameraClass &sceneCamera,
 #ifdef _WIN32
 	Direct3D11_Set_Ray_Traced_Shadows( false );
 #endif
+#ifdef __ANDROID__
+	const Int mapLevel = (Int)SHADOW_QUALITY_LOW;
+#else
 	const Int mapLevel = (std::min)( TheGlobalData->m_shadowQuality, (Int)SHADOW_QUALITY_HIGH );
+#endif
 	const UnsignedInt texels = (SHADOW_MAP_TEXELS / 2) << mapLevel;
 	if (!SunShadow::Begin( device, texels ))
 		return;
@@ -4779,7 +4783,11 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	/* The ShadowQuality option halves or doubles the usual map: 1024, 2048 or 4096 a side, and Ray
 		 Traced keeps High's.  The filter below is held in ground units against the 2048 map, so a level
 		 changes how sharp an edge is and not how wide its penumbra is. */
+#ifdef __ANDROID__
+	const Int mapLevel = (Int)SHADOW_QUALITY_LOW;
+#else
 	const Int mapLevel = (std::min)( TheGlobalData->m_shadowQuality, (Int)SHADOW_QUALITY_HIGH );
+#endif
 	const UnsignedInt chosenTexels = (SHADOW_MAP_TEXELS / 2) << mapLevel;
 	const Bool rayTraced = TheGlobalData->m_rtShadows || TheGlobalData->m_shadowQuality == SHADOW_QUALITY_RAY_TRACED;
 	UnsignedInt texels = chosenTexels;

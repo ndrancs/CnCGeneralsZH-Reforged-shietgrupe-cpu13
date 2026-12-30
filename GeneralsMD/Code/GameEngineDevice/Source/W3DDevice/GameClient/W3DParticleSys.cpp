@@ -3238,7 +3238,11 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 /// A particle texture's first picture, drawn into its slice: at most this many a frame.
 static const UnsignedInt GPU_SLICES_DRAWN_A_FRAME = 4;
 /// Slices looked at again a frame for a view that changed (a texture's background load finishing).
+#ifdef __ANDROID__
+static const UnsignedInt GPU_SLICES_CHECKED_A_FRAME = 2;
+#else
 static const UnsignedInt GPU_SLICES_CHECKED_A_FRAME = 8;
+#endif
 
 /** Asked by every system's constructor, which may run on the logic thread, so it reads only what the
 	* main thread cached and calls nothing on the device. */
@@ -3624,7 +3628,6 @@ void W3DParticleSystemManager::drawGpuParticles( RenderInfoClass &rinfo )
 	if (m_gpuFadesDirty && !m_gpuFades.empty())
 		GpuParticles::Write_Fades( &m_gpuFades[ 0 ], (UnsignedInt)m_gpuFades.size() );
 	m_gpuFadesDirty = FALSE;
-	drawGpuSlices();
 
 	// the oldest record that may still be alive: past every overwritten one, then past the dead
 	if (m_gpuWritten - m_gpuTail > m_gpuCapacity)
@@ -3633,19 +3636,26 @@ void W3DParticleSystemManager::drawGpuParticles( RenderInfoClass &rinfo )
 		++m_gpuTail;
 	const UnsignedInt range = (UnsignedInt)( m_gpuWritten - m_gpuTail );
 
+	if (range > 0 || !m_gpuSliceQueue.empty())
 	{
-		const RGBColor smoke = managerSmokeTint();
-		const float tint[ 3 ] = { smoke.red, smoke.green, smoke.blue };
-		GpuParticles::Set_Smoke_Tint( tint );
-	}
-	GpuParticles::Evaluate( (UnsignedInt)( m_gpuTail % m_gpuCapacity ), range, now, TheSmoothMotionAlpha );
+		drawGpuSlices();
+		{
+			const RGBColor smoke = managerSmokeTint();
+			const float tint[ 3 ] = { smoke.red, smoke.green, smoke.blue };
+			GpuParticles::Set_Smoke_Tint( tint );
+		}
+		GpuParticles::Evaluate( (UnsignedInt)( m_gpuTail % m_gpuCapacity ), range, now, TheSmoothMotionAlpha );
 
-	const HazardCloud::Camera cloud = cloudCamera( rinfo.Camera );
-	GpuParticles::Camera camera;
-	memcpy( camera.view, cloud.view, sizeof( camera.view ) );
-	memcpy( camera.projection, cloud.projection, sizeof( camera.projection ) );
-	GpuParticles::Draw( ParticleSystemInfo::ADDITIVE, camera );
-	GpuParticles::Draw( ParticleSystemInfo::ALPHA, camera );
+		if (range > 0)
+		{
+			const HazardCloud::Camera cloud = cloudCamera( rinfo.Camera );
+			GpuParticles::Camera camera;
+			memcpy( camera.view, cloud.view, sizeof( camera.view ) );
+			memcpy( camera.projection, cloud.projection, sizeof( camera.projection ) );
+			GpuParticles::Draw( ParticleSystemInfo::ADDITIVE, camera );
+			GpuParticles::Draw( ParticleSystemInfo::ALPHA, camera );
+		}
+	}
 
 #ifdef DEBUG_LOGGING
 	// GPU-PARTICLES.md's measurement line, beside PARTICLES every 100 particle updates: the records
