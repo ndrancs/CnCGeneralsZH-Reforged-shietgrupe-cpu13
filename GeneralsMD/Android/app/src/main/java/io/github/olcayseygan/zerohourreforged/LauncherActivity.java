@@ -801,6 +801,8 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     static final String PREF_HEALTHBAR_CULL = "pref_healthbar_cull";
     static final String PREF_DYNAMIC_LOD = "pref_dynamic_lod";
     static final String PREF_PRESENT_MODE = "pref_present_mode";
+    static final String PREF_FPS_CAP = "pref_fps_cap";
+    static final String PREF_MIP_BIAS = "pref_mip_bias";
     static final String PREF_RAIL_ENABLED = "pref_rail_enabled";
     static final String PREF_RAIL_SIDE = "pref_rail_side";
     static final String PREF_RAIL_COLS = "pref_rail_cols";
@@ -814,6 +816,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     private static final String[] PRELOAD_LABELS = { "Instant (0s)", "Fast (6s Factions)", "Balanced (12s Factions)", "Full (15s All)" };
     private static final String[] PRESENT_MODE_OPTS = { "auto", "immediate", "vsync" };
     private static final String[] PRESENT_MODE_LABELS = { "Auto (Mailbox)", "Immediate (Max FPS)", "VSync (Cool)" };
+    private static final int[] FPS_CAP_OPTS = { 60, 90, 120, 0, 30 };
+    private static final String[] FPS_CAP_LABELS = { "60 FPS", "90 FPS", "120 FPS", "Unlocked", "30 FPS (Cool)" };
+    private static final String[] MIP_BIAS_OPTS = { "0.0", "0.5", "1.0" };
+    private static final String[] MIP_BIAS_LABELS = { "Sharp (0.0)", "Balanced (+0.5)", "Perf (+1.0)" };
     private static final String[] RAIL_SCALE_OPTS = { "small", "medium", "large" };
     private static final String[] RAIL_SCALE_LABELS = { "Small", "Medium", "Large" };
     private static final String[] RAIL_SHORTCUT_NAMES = {
@@ -906,6 +912,32 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             prefs.edit().putString(PREF_PRESENT_MODE, PRESENT_MODE_OPTS[(idx + 1) % PRESENT_MODE_OPTS.length]).apply();
         }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
+        rows.addView(settingCycleRow("Frame Rate Cap", "Cap FPS for cooler thermals or unlock for max smoothness", () -> {
+            int c = prefs.getInt(PREF_FPS_CAP, 60);
+            for (int i = 0; i < FPS_CAP_OPTS.length; i++)
+                if (FPS_CAP_OPTS[i] == c) return FPS_CAP_LABELS[i];
+            return FPS_CAP_LABELS[0];
+        }, () -> {
+            int c = prefs.getInt(PREF_FPS_CAP, 60);
+            int idx = 0;
+            for (int i = 0; i < FPS_CAP_OPTS.length; i++)
+                if (FPS_CAP_OPTS[i] == c) idx = i;
+            prefs.edit().putInt(PREF_FPS_CAP, FPS_CAP_OPTS[(idx + 1) % FPS_CAP_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("3D Texture Mip Bias", "Higher saves Mali memory bandwidth; UI stays sharp", () -> {
+            String b = prefs.getString(PREF_MIP_BIAS, "0.0");
+            for (int i = 0; i < MIP_BIAS_OPTS.length; i++)
+                if (MIP_BIAS_OPTS[i].equals(b)) return MIP_BIAS_LABELS[i];
+            return MIP_BIAS_LABELS[0];
+        }, () -> {
+            String b = prefs.getString(PREF_MIP_BIAS, "0.0");
+            int idx = 0;
+            for (int i = 0; i < MIP_BIAS_OPTS.length; i++)
+                if (MIP_BIAS_OPTS[i].equals(b)) idx = i;
+            prefs.edit().putString(PREF_MIP_BIAS, MIP_BIAS_OPTS[(idx + 1) % MIP_BIAS_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
         // --- Floating HUD Shortcut Rail ---
         rows.addView(look.caps(this, "FLOATING HUD RAIL", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
 
@@ -968,6 +1000,12 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             rows.addView(pair, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, Look.GAP));
         }
 
+        // --- Stress-Test Benchmarks ---
+        rows.addView(look.caps(this, "STRESS-TEST BENCHMARKS", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+        rows.addView(benchmarkRow("MG Stress Test", "129 rapid-fire Humvees, Gattling tanks & infantry", () -> launchBenchmark("android_stress_mg", 900)), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(benchmarkRow("Armor Stress Test", "83 Overlords, Crusaders, Tomahawks & Infernos", () -> launchBenchmark("android_stress_armor", 900)), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(benchmarkRow("Crowd Stress Test", "169 mixed-army units clashing across waves", () -> launchBenchmark("android_stress_crowd", 1200)), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
         // --- GPU Driver note ---
         rows.addView(look.caps(this, "GPU DRIVER INFO", Look.SMALL, Look.MUTED), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
         TextView note = look.text(this, "Custom Turnip drivers are Adreno-only. ARM Mali / MediaTek uses the stock Vulkan driver with built-in engine fixes.", Look.SMALL, Look.MUTED, false);
@@ -986,6 +1024,8 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
                 .remove(PREF_HEALTHBAR_CULL)
                 .remove(PREF_DYNAMIC_LOD)
                 .remove(PREF_PRESENT_MODE)
+                .remove(PREF_FPS_CAP)
+                .remove(PREF_MIP_BIAS)
                 .remove(PREF_RAIL_ENABLED)
                 .remove(PREF_RAIL_SIDE)
                 .remove(PREF_RAIL_COLS)
@@ -1075,6 +1115,76 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             state.setTextColor(nextOn ? Look.ACTIVE : Look.MUTED);
         });
         return chip;
+    }
+
+    private LinearLayout benchmarkRow(String title, String subtitle, Runnable onRun) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(look.px(14), look.px(8), look.px(14), look.px(8));
+        r.setBackground(look.outline(Look.FRAME));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(look.text(this, title, Look.BODY, Look.WHITE, true), wrap());
+        TextView sub = look.text(this, subtitle, Look.SMALL, Look.MUTED, false);
+        sub.setSingleLine(false);
+        words.addView(sub, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 2));
+        r.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView badge = look.caps(this, "RUN", Look.SMALL, Look.ACTIVE);
+        badge.setPadding(look.px(14), look.px(6), look.px(14), look.px(6));
+        badge.setBackground(look.outline(Look.ACTIVE));
+        r.addView(badge, wrap());
+        r.setOnClickListener(v -> onRun.run());
+        return r;
+    }
+
+    private void launchBenchmark(String name, int maxFrames) {
+        File dir = new File(root, "Scenarios");
+        File file = new File(dir, name + ".txt");
+        if (!file.isFile()) {
+            dir.mkdirs();
+            String body;
+            if ("android_stress_armor".equals(name)) {
+                body = "30 spawn 0 AmericaTankCrusader 20 start0:0:250 45\n"
+                    + "30 spawn 0 AmericaVehicleTomahawk 10 start0:-200:250 45\n"
+                    + "30 spawn 1 ChinaTankOverlord 20 start1:0:250 55\n"
+                    + "30 spawn 1 ChinaVehicleInfernoCannon 10 start1:-200:250 45\n"
+                    + "50 attackmove 0 * start1\n50 attackmove 1 * start0\n"
+                    + "450 spawn 0 AmericaTankCrusader 15 start0:0:250 45\n"
+                    + "450 spawn 0 AmericaVehicleTomahawk 10 start0:-200:250 45\n"
+                    + "450 spawn 1 ChinaTankOverlord 15 start1:0:250 55\n"
+                    + "450 spawn 1 ChinaVehicleInfernoCannon 10 start1:-200:250 45\n"
+                    + "470 attackmove 0 * start1\n470 attackmove 1 * start0\n";
+            } else if ("android_stress_crowd".equals(name)) {
+                body = "30 spawn 0 AmericaTankCrusader 30 start0:0:300 40\n"
+                    + "30 spawn 0 AmericaInfantryRanger 30 start0:250:300 18\n"
+                    + "30 spawn 0 AmericaInfantryMissileDefender 20 start0:-250:300 18\n"
+                    + "30 spawn 1 ChinaTankBattleMaster 30 start1:0:300 40\n"
+                    + "30 spawn 1 ChinaInfantryRedguard 40 start1:250:300 18\n"
+                    + "30 spawn 1 ChinaInfantryTankHunter 20 start1:-250:300 18\n"
+                    + "60 attackmove 0 * start1\n60 attackmove 1 * start0\n"
+                    + "600 spawn 0 AmericaTankCrusader 25 start0:0:300 40\n"
+                    + "600 spawn 0 AmericaInfantryRanger 25 start0:250:300 18\n"
+                    + "600 spawn 1 ChinaTankBattleMaster 25 start1:0:300 40\n"
+                    + "600 spawn 1 ChinaInfantryRedguard 25 start1:250:300 18\n"
+                    + "630 attackmove 0 * start1\n630 attackmove 1 * start0\n";
+            } else {
+                body = "30 spawn 0 AmericaVehicleHumvee 20 start0:0:250 40\n"
+                    + "30 spawn 0 AmericaInfantryRanger 25 start0:200:250 18\n"
+                    + "30 spawn 1 ChinaTankGattling 20 start1:0:250 40\n"
+                    + "30 spawn 1 ChinaInfantryRedguard 25 start1:200:250 18\n"
+                    + "50 attackmove 0 * start1\n50 attackmove 1 * start0\n"
+                    + "450 spawn 0 AmericaVehicleHumvee 15 start0:0:250 40\n"
+                    + "450 spawn 0 AmericaInfantryRanger 20 start0:200:250 18\n"
+                    + "450 spawn 1 ChinaTankGattling 15 start1:0:250 40\n"
+                    + "450 spawn 1 ChinaInfantryRedguard 20 start1:200:250 18\n"
+                    + "470 attackmove 0 * start1\n470 attackmove 1 * start0\n";
+            }
+            try {
+                java.nio.file.Files.write(file.toPath(), body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+            }
+        }
+        startGame("-quickstart -noshellmap -observer -noFPSLimit -randommap 42 2 small -autoskirmish 2 -takeover -side 0 FactionAmerica -side 1 FactionChina -seed 7 -maxframes " + maxFrames + " -scenario " + name);
     }
 
     // ---------------------------------------------------------------------------------- servers

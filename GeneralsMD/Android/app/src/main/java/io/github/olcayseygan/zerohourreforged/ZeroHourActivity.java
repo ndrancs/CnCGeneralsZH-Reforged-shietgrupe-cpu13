@@ -143,6 +143,8 @@ public class ZeroHourActivity extends SDLActivity {
             boolean healthBarCull = prefs.getBoolean(LauncherActivity.PREF_HEALTHBAR_CULL, true);
             boolean dynamicLod = prefs.getBoolean(LauncherActivity.PREF_DYNAMIC_LOD, true);
             String presentMode = prefs.getString(LauncherActivity.PREF_PRESENT_MODE, "auto");
+            int fpsCap = prefs.getInt(LauncherActivity.PREF_FPS_CAP, 60);
+            String mipBias = prefs.getString(LauncherActivity.PREF_MIP_BIAS, "0.0");
             boolean railEnabled = prefs.getBoolean(LauncherActivity.PREF_RAIL_ENABLED, true);
             String railSide = prefs.getString(LauncherActivity.PREF_RAIL_SIDE, "left");
             int railCols = prefs.getInt(LauncherActivity.PREF_RAIL_COLS, 1);
@@ -159,6 +161,8 @@ public class ZeroHourActivity extends SDLActivity {
             Os.setenv("ZH_ANDROID_HEALTHBAR_CULL", healthBarCull ? "1" : "0", true);
             Os.setenv("ZH_ANDROID_DYNAMIC_LOD", dynamicLod ? "1" : "0", true);
             Os.setenv("ZH_ANDROID_PRESENT_MODE", presentMode != null ? presentMode : "auto", true);
+            Os.setenv("ZH_ANDROID_FPS_CAP", String.valueOf(fpsCap), true);
+            Os.setenv("ZH_ANDROID_MIP_BIAS", mipBias != null ? mipBias : "0.0", true);
             Os.setenv("ZH_RAIL_ENABLED", railEnabled ? "1" : "0", true);
             Os.setenv("ZH_RAIL_SIDE", railSide != null ? railSide : "left", true);
             Os.setenv("ZH_RAIL_COLS", String.valueOf(railCols), true);

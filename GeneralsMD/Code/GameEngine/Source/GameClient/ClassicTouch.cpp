@@ -323,6 +323,8 @@ struct RailState
 	Bool queue5xArmed;
 	Bool groupAssigned[5];
 	Bool bookmarkSaved[2];
+	Int lastGroupIdx;
+	UnsignedInt lastGroupTapMs;
 	RailAction pressedAction;
 	Bool longFired;
 	Bool scrolling;
@@ -633,8 +635,22 @@ static void fireRailTap( RailAction action )
 		case RAIL_GROUP_3:
 		case RAIL_GROUP_4:
 		case RAIL_GROUP_5:
-			pushMeta( (GameMessage::Type)( GameMessage::MSG_META_SELECT_TEAM1 + ( action - RAIL_GROUP_1 ) ) );
+		{
+			const Int idx = action - RAIL_GROUP_1;
+			const UnsignedInt nowMs = Clock_Milliseconds();
+			pushMeta( (GameMessage::Type)( GameMessage::MSG_META_SELECT_TEAM1 + idx ) );
+			if( s_rail.lastGroupIdx == ( idx + 1 ) && ( nowMs - s_rail.lastGroupTapMs ) <= 400 )
+			{
+				pushMeta( (GameMessage::Type)( GameMessage::MSG_META_VIEW_TEAM1 + idx ) );
+				s_rail.lastGroupIdx = 0;
+			}
+			else
+			{
+				s_rail.lastGroupIdx = idx + 1;
+				s_rail.lastGroupTapMs = nowMs;
+			}
 			break;
+		}
 		default:
 			break;
 	}
