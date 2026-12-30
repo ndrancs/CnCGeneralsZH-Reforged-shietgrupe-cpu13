@@ -798,6 +798,9 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     static final String PREF_PRELOAD_MODE = "pref_preload_mode";
     static final String PREF_PARTICLE_CAP = "pref_particle_cap";
     static final String PREF_GPU_OCEAN = "pref_gpu_ocean";
+    static final String PREF_HEALTHBAR_CULL = "pref_healthbar_cull";
+    static final String PREF_DYNAMIC_LOD = "pref_dynamic_lod";
+    static final String PREF_PRESENT_MODE = "pref_present_mode";
     static final String PREF_RAIL_ENABLED = "pref_rail_enabled";
     static final String PREF_RAIL_SIDE = "pref_rail_side";
     static final String PREF_RAIL_COLS = "pref_rail_cols";
@@ -809,6 +812,8 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     private static final int[] RENDER_LINES_OPTS = { 540, 720, 810, 1080 };
     private static final int[] PARTICLE_CAP_OPTS = { 400, 800, 1200 };
     private static final String[] PRELOAD_LABELS = { "Instant (0s)", "Fast (6s Factions)", "Balanced (12s Factions)", "Full (15s All)" };
+    private static final String[] PRESENT_MODE_OPTS = { "auto", "immediate", "vsync" };
+    private static final String[] PRESENT_MODE_LABELS = { "Auto (Mailbox)", "Immediate (Max FPS)", "VSync (Cool)" };
     private static final String[] RAIL_SCALE_OPTS = { "small", "medium", "large" };
     private static final String[] RAIL_SCALE_LABELS = { "Small", "Medium", "Large" };
     private static final String[] RAIL_SHORTCUT_NAMES = {
@@ -877,6 +882,29 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             () -> prefs.getBoolean(PREF_GPU_OCEAN, false),
             "GPU FFT", "Analytic (Safe)",
             v -> prefs.edit().putBoolean(PREF_GPU_OCEAN, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Zoom-Out Health-Bar Culling", "Hides undamaged unit bars when zoomed far out",
+            () -> prefs.getBoolean(PREF_HEALTHBAR_CULL, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_HEALTHBAR_CULL, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Adaptive Dynamic LOD", "Scales debris and particles down during heavy drops",
+            () -> prefs.getBoolean(PREF_DYNAMIC_LOD, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_DYNAMIC_LOD, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Vulkan Present Mode", "Mailbox cuts latency; VSync keeps thermals cooler", () -> {
+            String p = prefs.getString(PREF_PRESENT_MODE, "auto");
+            for (int i = 0; i < PRESENT_MODE_OPTS.length; i++)
+                if (PRESENT_MODE_OPTS[i].equals(p)) return PRESENT_MODE_LABELS[i];
+            return PRESENT_MODE_LABELS[0];
+        }, () -> {
+            String p = prefs.getString(PREF_PRESENT_MODE, "auto");
+            int idx = 0;
+            for (int i = 0; i < PRESENT_MODE_OPTS.length; i++)
+                if (PRESENT_MODE_OPTS[i].equals(p)) idx = i;
+            prefs.edit().putString(PREF_PRESENT_MODE, PRESENT_MODE_OPTS[(idx + 1) % PRESENT_MODE_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
         // --- Floating HUD Shortcut Rail ---
         rows.addView(look.caps(this, "FLOATING HUD RAIL", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
@@ -955,6 +983,9 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
                 .remove(PREF_PRELOAD_MODE)
                 .remove(PREF_PARTICLE_CAP)
                 .remove(PREF_GPU_OCEAN)
+                .remove(PREF_HEALTHBAR_CULL)
+                .remove(PREF_DYNAMIC_LOD)
+                .remove(PREF_PRESENT_MODE)
                 .remove(PREF_RAIL_ENABLED)
                 .remove(PREF_RAIL_SIDE)
                 .remove(PREF_RAIL_COLS)

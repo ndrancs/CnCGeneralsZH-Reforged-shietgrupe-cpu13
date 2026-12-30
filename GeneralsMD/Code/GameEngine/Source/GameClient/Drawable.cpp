@@ -30,6 +30,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
   
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include <cstdlib>
 #include "Lib/Clock.h"
 
 #include "Common/AudioEventInfo.h"
@@ -7059,6 +7060,25 @@ Bool Drawable::wearsHealthBar( void ) const
 	// if no max health or health at all we will draw nothing
 	if( maxHealth == 0.0f || health == 0.0f )
 		return FALSE;
+
+#ifdef __ANDROID__
+	static Int s_cullHealthBars = -1;
+	if( s_cullHealthBars < 0 )
+	{
+		const char *env = std::getenv( "ZH_ANDROID_HEALTHBAR_CULL" );
+		s_cullHealthBars = ( env != NULL && env[0] == '0' ) ? 0 : 1;
+	}
+	if( s_cullHealthBars != 0
+		&& !isSelected()
+		&& ( TheInGameUI == NULL || TheInGameUI->getMousedOverDrawableID() != getID() )
+		&& !obj->isKindOf( KINDOF_STRUCTURE )
+		&& health >= maxHealth * 0.99f
+		&& TheTacticalView != NULL
+		&& TheTacticalView->getHeightAboveGround() > 520.0f )
+	{
+		return FALSE;
+	}
+#endif
 
 	// the player's setting decides who wears one.  It is tested last because smart mode needs the
 	// health, and the health needs the body module.

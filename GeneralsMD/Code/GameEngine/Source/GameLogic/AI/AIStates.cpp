@@ -63,6 +63,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameNetwork/NetworkInterface.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/TurretAI.h"
@@ -1725,6 +1726,7 @@ StateReturnType AIInternalMoveToState::onEnter()
 		}
 	}
 	m_tryOneMoreRepath = true;  // We may try one more repath after the first one is finished.
+	m_blockedRepathCount = 0;
 	ai->friend_startingMove();
 
 	// get object physics state
@@ -1949,6 +1951,34 @@ StateReturnType AIInternalMoveToState::update()
 		forceRecompute = true;
 	}
 	Bool blocked=false;
+#ifdef __ANDROID__
+	if (TheNetwork == NULL)
+	{
+		if (!ai->isBlockedAndStuck() && ai->getNumFramesBlocked() == 0)
+		{
+			m_blockedRepathCount = 0;
+		}
+		else if (ai->isBlockedAndStuck() || ai->getNumFramesBlocked() > 2*LOGICFRAMES_PER_GAME_SECOND)
+		{
+			const UnsignedInt now = TheGameLogic->getFrame();
+			const UnsignedInt shift = (m_blockedRepathCount < 3) ? m_blockedRepathCount : 3;
+			const UnsignedInt cooldown = (1u << shift) * LOGICFRAMES_PER_GAME_SECOND; // 1s -> 2s -> 4s -> 8s
+			if (m_blockedRepathTimestamp == 0 || (now - m_blockedRepathTimestamp) >= cooldown)
+			{
+				forceRecompute = true;
+				blocked = true;
+				m_blockedRepathTimestamp = now;
+				++m_blockedRepathCount;
+			}
+		}
+	}
+	else if (ai->isBlockedAndStuck() || ai->getNumFramesBlocked()>2*LOGICFRAMES_PER_GAME_SECOND)
+	{
+		forceRecompute = true;
+		blocked = true;
+		m_blockedRepathTimestamp = TheGameLogic->getFrame();
+	}
+#else
 	if (ai->isBlockedAndStuck() || ai->getNumFramesBlocked()>2*LOGICFRAMES_PER_GAME_SECOND) {
 		forceRecompute = true;
 		blocked = true;
@@ -1956,6 +1986,7 @@ StateReturnType AIInternalMoveToState::update()
 		// Intense debug logging jba.
 		//DEBUG_LOG(("Info - Blocked - recomputing.\n"));
 	}
+#endif
 
 	//Determine if we are on a cliff cell... if so, use the climbing model condition
 	//instead of moving.

@@ -140,6 +140,9 @@ public class ZeroHourActivity extends SDLActivity {
             boolean preloadOther = (preloadMode == 3);
             int particleCap = prefs.getInt(LauncherActivity.PREF_PARTICLE_CAP, 800);
             boolean gpuOcean = prefs.getBoolean(LauncherActivity.PREF_GPU_OCEAN, false);
+            boolean healthBarCull = prefs.getBoolean(LauncherActivity.PREF_HEALTHBAR_CULL, true);
+            boolean dynamicLod = prefs.getBoolean(LauncherActivity.PREF_DYNAMIC_LOD, true);
+            String presentMode = prefs.getString(LauncherActivity.PREF_PRESENT_MODE, "auto");
             boolean railEnabled = prefs.getBoolean(LauncherActivity.PREF_RAIL_ENABLED, true);
             String railSide = prefs.getString(LauncherActivity.PREF_RAIL_SIDE, "left");
             int railCols = prefs.getInt(LauncherActivity.PREF_RAIL_COLS, 1);
@@ -153,6 +156,9 @@ public class ZeroHourActivity extends SDLActivity {
             Os.setenv("ZH_ANDROID_PRELOAD_OTHER", preloadOther ? "1" : "0", true);
             Os.setenv("ZH_ANDROID_PARTICLE_CAP", String.valueOf(particleCap), true);
             Os.setenv("ZH_ANDROID_GPU_OCEAN", gpuOcean ? "1" : "0", true);
+            Os.setenv("ZH_ANDROID_HEALTHBAR_CULL", healthBarCull ? "1" : "0", true);
+            Os.setenv("ZH_ANDROID_DYNAMIC_LOD", dynamicLod ? "1" : "0", true);
+            Os.setenv("ZH_ANDROID_PRESENT_MODE", presentMode != null ? presentMode : "auto", true);
             Os.setenv("ZH_RAIL_ENABLED", railEnabled ? "1" : "0", true);
             Os.setenv("ZH_RAIL_SIDE", railSide != null ? railSide : "left", true);
             Os.setenv("ZH_RAIL_COLS", String.valueOf(railCols), true);

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -201,6 +202,17 @@ bool draw_slices(const SdlGpuParticlesContext &context) {
 }
 
 bool Supported(const SdlGpuParticlesContext &context) {
+#ifdef __ANDROID__
+    const char *env = std::getenv("ZH_ANDROID_GPU_PARTICLES");
+    if (env == nullptr || env[0] != '1') {
+        static bool s_logged = false;
+        if (!s_logged) {
+            s_logged = true;
+            std::fprintf(stderr, "GPUPARTICLES SDL: disabled on Android (Mali CSF compute/storage fault workaround); using CPU particles\n");
+        }
+        return false;
+    }
+#endif
     SDL_GPUDevice *device=context.Frame ? context.Frame->Device() : nullptr;
     return device && context.DeviceGeneration && context.MirrorTexture
         && SDL_GPUTextureSupportsFormat(device,SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,SDL_GPU_TEXTURETYPE_2D_ARRAY,SDL_GPU_TEXTUREUSAGE_SAMPLER|SDL_GPU_TEXTUREUSAGE_COLOR_TARGET)

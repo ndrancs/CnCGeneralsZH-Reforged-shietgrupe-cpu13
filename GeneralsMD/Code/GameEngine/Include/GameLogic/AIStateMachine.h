@@ -269,6 +269,7 @@ public:
 		m_pathGoalPosition.zero();
 		m_pathTimestamp = 0;
 		m_blockedRepathTimestamp = 0;
+		m_blockedRepathCount = 0;
 		m_adjustDestinations = true;
 		m_goalLayer = LAYER_INVALID;
 	}
@@ -317,6 +318,7 @@ private:
 	AudioHandle		m_ambientPlayingHandle;							///< Audio handle for the looping sound that we may play.
 	UnsignedInt		m_pathTimestamp;										///< time of last pathfind
 	UnsignedInt		m_blockedRepathTimestamp;						///< time of last blocked pathfind
+	UnsignedInt		m_blockedRepathCount;								///< consecutive blocked repaths for Android offline backoff
 	Bool					m_adjustDestinations;								///< Adjust destinations to avoid stacking units on top of each other.  Normally true, but 
 																										//   occasionally false for things like car bombs.
 protected:
