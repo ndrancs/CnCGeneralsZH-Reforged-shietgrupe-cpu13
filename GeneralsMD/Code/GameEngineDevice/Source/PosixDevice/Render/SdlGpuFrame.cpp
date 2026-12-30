@@ -141,7 +141,11 @@ SdlGpuFrame::SdlGpuFrame() :
 	FlushesTotal(0),
 	FlushInFlightMost(0),
 	FlushWaits(0),
+#ifdef __ANDROID__
+	BatchDrawLimit(4096),
+#else
 	BatchDrawLimit(2048),
+#endif
 	DrawLimitFlushes(0),
 	OffscreenMs(0.0),
 	OffscreenPresents(false),
@@ -573,6 +577,11 @@ bool SdlGpuFrame::Fail_Ocean(const char *reason)
 bool SdlGpuFrame::Create_Ocean(WaterFftSpectrum::Configuration configuration, bool clean)
 {
 	using namespace WaterFftSpectrum;
+#ifdef __ANDROID__
+	const char *gpuOcean = getenv("ZH_ANDROID_GPU_OCEAN");
+	if (gpuOcean == NULL || gpuOcean[0] != '1')
+		return Fail_Ocean("GPU FFT ocean disabled on Android (Mali CSF 6xRGBA32F MRT fault workaround)");
+#endif
 	if (FailNextOceanRebuild) { FailNextOceanRebuild = false; return Fail_Ocean("injected rebuild failure"); }
 	const unsigned Resolution = configuration.resolution, Phases = configuration.phases;
 	const SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER;
@@ -596,8 +605,14 @@ bool SdlGpuFrame::Create_Ocean(WaterFftSpectrum::Configuration configuration, bo
 	sampler.address_mode_u=sampler.address_mode_v=sampler.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
 	sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_NEAREST;sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
 	Ocean->Point=SDL_CreateGPUSampler(GpuDevice,&sampler);
+#ifdef __ANDROID__
+	// Mali CSF Vulkan does not support linear filtering on R32G32B32A32_FLOAT.
+	sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_NEAREST;
+	sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;sampler.max_lod=float(Phases);
+#else
 	sampler.min_filter=sampler.mag_filter=SDL_GPU_FILTER_LINEAR;
 	sampler.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;sampler.max_lod=float(Phases);
+#endif
 	Ocean->Linear=SDL_CreateGPUSampler(GpuDevice,&sampler);
 	if(!Ocean->Point || !Ocean->Linear) return Fail_Ocean(SDL_GetError());
 	std::vector<unsigned char> spirv;std::string error;
@@ -1581,7 +1596,13 @@ bool SdlGpuFrame::Prepare_Clean_Water(const WaterCleanPrecompute::Atlas &atlas)
     const SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_SAMPLER;
     if(!SDL_GPUTextureSupportsFormat(GpuDevice,SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT,SDL_GPU_TEXTURETYPE_2D,usage))return fail();
     if(!CleanWaterSampler) {
-        SDL_GPUSamplerCreateInfo info={};info.min_filter=info.mag_filter=SDL_GPU_FILTER_LINEAR;
+        SDL_GPUSamplerCreateInfo info={};
+#ifdef __ANDROID__
+        // Mali CSF Vulkan does not support linear filtering on R32G32B32A32_FLOAT.
+        info.min_filter=info.mag_filter=SDL_GPU_FILTER_NEAREST;
+#else
+        info.min_filter=info.mag_filter=SDL_GPU_FILTER_LINEAR;
+#endif
         info.mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
         info.address_mode_u=info.address_mode_v=info.address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         CleanWaterSampler=SDL_CreateGPUSampler(GpuDevice,&info);

@@ -2134,10 +2134,14 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera , RefRenderObjLis
 		const UnsignedInt sliceStart = Clock_Milliseconds();
 		if (m_spreadRelightRow < 0 || m_spreadRelightRow >= m_y)
 			m_spreadRelightRow = 0;
+#ifdef __ANDROID__
+		const Int rows = min((m_y + 19) / 20, m_spreadRowsLeft);
+#else
 		const Int rows = min((m_y + 7) / 8, m_spreadRowsLeft);
+#endif
 		const Int y0 = m_spreadRelightRow;
 		const Int y1 = min(y0 + rows - 1, m_y - 1);
-		updateBlock(0, y0, m_x-1, y1, m_map, pLightsIterator);
+		updateBlock(0, y0, m_x-1, min(y1 + 1, m_y - 1), m_map, pLightsIterator);
 		m_spreadRowsLeft -= y1 - y0 + 1;
 		m_spreadRelightRow = y1 + 1 < m_y ? y1 + 1 : 0;
 		DEBUG_LOG(("TERRAIN SPREAD UPDATE: rows %d to %d of %d in %d ms at frame %d, %d rows left\n", y0, y1, m_y,

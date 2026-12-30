@@ -246,7 +246,12 @@ void Evaluate(const SdlGpuParticlesContext &context,unsigned first,unsigned coun
     state.Metrics.MaximumEvaluated=std::max(state.Metrics.MaximumEvaluated,count);
     if(!state.Changed && first==state.First && count==state.Count && now==state.Now && smooth==state.Smooth) {++state.Metrics.ReusedEvaluations;return;}
     FrameBlock block={first,count,state.Capacity,now,smooth,{state.SmokeTint[0],state.SmokeTint[1],state.SmokeTint[2]},{}};memcpy(block.GroundMap,state.GroundMap,sizeof(block.GroundMap));std::string error;
+#ifdef __ANDROID__
+    // Mali CSF Vulkan does not support linear filtering on R32_FLOAT.
+    if(!state.Storage->Dispatch(state.Compute,state.ComputeLayout,{state.Spawns,state.Systems,state.Fades},{state.Output},{{0,&block,sizeof(block)}},(count+GroupSize-1)/GroupSize,1,1,error,{{state.Ground,state.Point}})) {fail(error);return;}
+#else
     if(!state.Storage->Dispatch(state.Compute,state.ComputeLayout,{state.Spawns,state.Systems,state.Fades},{state.Output},{{0,&block,sizeof(block)}},(count+GroupSize-1)/GroupSize,1,1,error,{{state.Ground,state.Linear}})) {fail(error);return;}
+#endif
     state.First=first;state.Count=count;state.Now=now;state.Smooth=smooth;state.Changed=false;++state.Metrics.Dispatches;
 }
 void Draw(const SdlGpuParticlesContext &context,unsigned shaderType,const float view[16],const float projection[16]) {

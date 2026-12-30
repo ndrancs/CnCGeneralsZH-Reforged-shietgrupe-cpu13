@@ -433,6 +433,10 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	for (Int i = 0; i < 6; ++i)
 		m_skirtBuiltLight[i] = 0.0f;
 	m_skirtBuiltLightValid = FALSE;
+#ifdef __ANDROID__
+	m_skirtRelightCursor = 0;
+	m_skirtRelightActive = FALSE;
+#endif
 	m_skirtFadePending = FALSE;
 	m_skirtFadeMirrored = FALSE;
 	m_skirtBackdropPending = FALSE;
@@ -3705,6 +3709,10 @@ void BaseHeightMapRenderObjClass::freeSkirt(void)
 	REF_PTR_RELEASE(m_skirtTexture);
 	m_skirtStale = TRUE;
 	m_skirtLightStale = FALSE;
+#ifdef __ANDROID__
+	m_skirtRelightCursor = 0;
+	m_skirtRelightActive = FALSE;
+#endif
 }
 
 /// A vertex buffer holding these skirt vertices; NULL when the device would not lock it.
@@ -3895,6 +3903,10 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	freeSkirt();
 	m_skirtStale = FALSE;
 	m_skirtLightStale = FALSE;
+#ifdef __ANDROID__
+	m_skirtRelightCursor = 0;
+	m_skirtRelightActive = FALSE;
+#endif
 	m_skirtEdgeValid = FALSE;
 	if (m_map == NULL || m_map->getDataPtr() == NULL || m_map->getXExtent() < 4 || m_map->getYExtent() < 4)
 		return;
@@ -4022,6 +4034,12 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	std::vector<VERTEX_FORMAT> verts, blendVerts;
 	verts.reserve(SKIRT_CHUNK*SKIRT_CHUNK*4);
 	blendVerts.reserve(SKIRT_CHUNK_QUADS*4);
+#ifdef __ANDROID__
+	std::vector<Vector3> baseNormals;
+	std::vector<UnsignedInt> blendToBase;
+	baseNormals.reserve(SKIRT_CHUNK*SKIRT_CHUNK*4);
+	blendToBase.reserve(SKIRT_CHUNK_QUADS);
+#endif
 	Int totalQuads = 0, totalBlendQuads = 0;
 
 	auto height = [&](Int x, Int y, Bool sink) { return skirtHeight(x, y, edge, sink); };
@@ -4051,6 +4069,10 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 		for (Int chunkX = loX; chunkX < hiX; chunkX += 2*SKIRT_CHUNK) {
 			verts.clear();
 			blendVerts.clear();
+#ifdef __ANDROID__
+			baseNormals.clear();
+			blendToBase.clear();
+#endif
 			Vector3 low(1.0e9f, 1.0e9f, 1.0e9f), high(-1.0e9f, -1.0e9f, -1.0e9f);
 			for (Int qy = chunkY; qy < chunkY + 2*SKIRT_CHUNK && qy < hiY; qy += 2)
 				for (Int qx = chunkX; qx < chunkX + 2*SKIRT_CHUNK && qx < hiX; qx += 2) {
@@ -4100,9 +4122,15 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 						v.u1 = v.u2 = cornerU[k];
 						v.v1 = v.v2 = cornerV[k];
 						verts.push_back(v);
+#ifdef __ANDROID__
+						baseNormals.push_back(normal);
+#endif
 						low.Update_Min(Vector3(v.x, v.y, v.z));
 						high.Update_Max(Vector3(v.x, v.y, v.z));
 					}
+#ifdef __ANDROID__
+					const UnsignedInt baseQuadIdx = (UnsignedInt)(verts.size() / 4 - 1);
+#endif
 					// the layers laid over it where patches meet, in order: the same light, their share for alpha
 					for (Int l = 1; l < layerCount; l++) {
 						if (layers[l].sourceTile < 0)
@@ -4116,6 +4144,9 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 							laid.v1 = laid.v2 = overV[k];
 							blendVerts.push_back(laid);
 						}
+#ifdef __ANDROID__
+						blendToBase.push_back(baseQuadIdx);
+#endif
 					}
 				}
 			if (verts.empty())
@@ -4135,6 +4166,12 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 				m_skirtStale = FALSE;
 				return;
 			}
+#ifdef __ANDROID__
+			chunk.baseVerts = verts;
+			chunk.blendVerts = blendVerts;
+			chunk.baseNormals = baseNormals;
+			chunk.blendToBase = blendToBase;
+#endif
 			m_skirtChunks.push_back(chunk);
 			totalQuads += chunk.quads;
 			totalBlendQuads += chunk.blendQuads;
@@ -4169,6 +4206,86 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	DEBUG_LOG(("TERRAIN SKIRT: %d quads in %d chunks, %d blended where patches meet, %d cells past the edge\n",
 		totalQuads, (Int)m_skirtChunks.size(), totalBlendQuads, reach));
 }
+
+#ifdef __ANDROID__
+void BaseHeightMapRenderObjClass::relightSkirtChunks(Int maxChunks)
+{
+	if (!m_skirtRelightActive || m_skirtChunks.empty() || TheGlobalData == NULL) {
+		m_skirtRelightActive = FALSE;
+		m_skirtRelightCursor = 0;
+		return;
+	}
+
+	Vector3 lightRay[MAX_GLOBAL_LIGHTS];
+	for (Int l = 0; l < TheGlobalData->m_numGlobalLights; l++) {
+		const Coord3D *lightPos = &TheGlobalData->m_terrainLightPos[l];
+		lightRay[l].Set(-lightPos->x, -lightPos->y, -lightPos->z);
+	}
+	const Bool varied = sunPerPixelBaked();
+
+	Int done = 0;
+	while (done < maxChunks && m_skirtRelightCursor < m_skirtChunks.size()) {
+		SkirtChunk &chunk = m_skirtChunks[m_skirtRelightCursor++];
+		if (chunk.baseVerts.size() != chunk.baseNormals.size()) {
+			++done;
+			continue;
+		}
+		for (size_t i = 0; i < chunk.baseVerts.size(); ++i) {
+			VERTEX_FORMAT &v = chunk.baseVerts[i];
+			const UnsignedInt alphaMask = v.diffuse & 0xff000000u;
+			doTheLight(&v, lightRay, &chunk.baseNormals[i], NULL, 0, FALSE);
+			if (varied) {
+				float shade[3];
+				TerrainSkirt::variation(v.x, v.y, shade);
+				const Int r = REAL_TO_INT(((v.diffuse >> 16) & 0xff) * shade[0]);
+				const Int g = REAL_TO_INT(((v.diffuse >> 8) & 0xff) * shade[1]);
+				const Int b = REAL_TO_INT((v.diffuse & 0xff) * shade[2]);
+				v.diffuse = (min(r, 255) << 16) | (min(g, 255) << 8) | min(b, 255);
+			}
+			v.diffuse = (v.diffuse & 0x00ffffffu) | alphaMask;
+		}
+		for (size_t q = 0; q < chunk.blendToBase.size(); ++q) {
+			const size_t baseOff = (size_t)chunk.blendToBase[q] * 4;
+			const size_t blendOff = q * 4;
+			if (baseOff + 3 >= chunk.baseVerts.size() || blendOff + 3 >= chunk.blendVerts.size())
+				continue;
+			for (size_t k = 0; k < 4; ++k) {
+				const UnsignedInt rgb = chunk.baseVerts[baseOff + k].diffuse & 0x00ffffffu;
+				const UnsignedInt alphaMask = chunk.blendVerts[blendOff + k].diffuse & 0xff000000u;
+				chunk.blendVerts[blendOff + k].diffuse = rgb | alphaMask;
+			}
+		}
+		if (chunk.vertices != NULL && !chunk.baseVerts.empty()) {
+			DX8VertexBufferClass *fresh = makeSkirtVertices(chunk.baseVerts);
+			if (fresh != NULL) {
+				REF_PTR_RELEASE(chunk.vertices);
+				chunk.vertices = fresh;
+			}
+		}
+		if (chunk.blendVertices != NULL && !chunk.blendVerts.empty()) {
+			DX8VertexBufferClass *fresh = makeSkirtVertices(chunk.blendVerts);
+			if (fresh != NULL) {
+				REF_PTR_RELEASE(chunk.blendVertices);
+				chunk.blendVertices = fresh;
+			}
+		}
+		++done;
+	}
+
+	if (m_skirtRelightCursor >= m_skirtChunks.size()) {
+		m_skirtRelightActive = FALSE;
+		m_skirtRelightCursor = 0;
+		m_skirtBuiltFrame = max(1u, WW3D::Get_Frame_Count());
+		m_skirtBuiltLight[0] = TheGlobalData->m_terrainAmbient[0].red;
+		m_skirtBuiltLight[1] = TheGlobalData->m_terrainAmbient[0].green;
+		m_skirtBuiltLight[2] = TheGlobalData->m_terrainAmbient[0].blue;
+		m_skirtBuiltLight[3] = TheGlobalData->m_terrainDiffuse[0].red;
+		m_skirtBuiltLight[4] = TheGlobalData->m_terrainDiffuse[0].green;
+		m_skirtBuiltLight[5] = TheGlobalData->m_terrainDiffuse[0].blue;
+		m_skirtBuiltLightValid = TRUE;
+	}
+}
+#endif
 
 //=============================================================================
 // The skirt's scenery: woods, brush, rocks and crags past the map's edge (TerrainSkirt.h says where)
@@ -4584,28 +4701,30 @@ void BaseHeightMapRenderObjClass::drawSkirt(RenderInfoClass &rinfo)
 		buildSkirt();
 	} else if (m_skirtLightStale) {
 #ifdef __ANDROID__
-		if (m_skirtBuiltLightValid && TheGlobalData != NULL) {
-			const RGBColor &amb = TheGlobalData->m_terrainAmbient[0];
-			const RGBColor &diff = TheGlobalData->m_terrainDiffuse[0];
-			const Real delta = fabsf(amb.red - m_skirtBuiltLight[0]) + fabsf(amb.green - m_skirtBuiltLight[1])
-				+ fabsf(amb.blue - m_skirtBuiltLight[2]) + fabsf(diff.red - m_skirtBuiltLight[3])
-				+ fabsf(diff.green - m_skirtBuiltLight[4]) + fabsf(diff.blue - m_skirtBuiltLight[5]);
-			if (delta < 0.12f) {
-				m_skirtLightStale = FALSE;
-			} else {
-				const UnsignedInt SKIRT_LIGHT_REBUILD_FRAMES = 450;
-				if (m_skirtBuiltFrame == 0 || WW3D::Get_Frame_Count() - m_skirtBuiltFrame >= SKIRT_LIGHT_REBUILD_FRAMES)
-					buildSkirt();
+		if (!m_skirtRelightActive) {
+			Bool needRelight = !m_skirtBuiltLightValid || TheGlobalData == NULL;
+			if (!needRelight) {
+				const RGBColor &amb = TheGlobalData->m_terrainAmbient[0];
+				const RGBColor &diff = TheGlobalData->m_terrainDiffuse[0];
+				const Real delta = fabsf(amb.red - m_skirtBuiltLight[0]) + fabsf(amb.green - m_skirtBuiltLight[1])
+					+ fabsf(amb.blue - m_skirtBuiltLight[2]) + fabsf(diff.red - m_skirtBuiltLight[3])
+					+ fabsf(diff.green - m_skirtBuiltLight[4]) + fabsf(diff.blue - m_skirtBuiltLight[5]);
+				needRelight = (delta >= 0.08f);
 			}
-		} else {
-			const UnsignedInt SKIRT_LIGHT_REBUILD_FRAMES = 450;
-			if (m_skirtBuiltFrame == 0 || WW3D::Get_Frame_Count() - m_skirtBuiltFrame >= SKIRT_LIGHT_REBUILD_FRAMES)
-				buildSkirt();
+			if (needRelight) {
+				m_skirtRelightCursor = 0;
+				m_skirtRelightActive = TRUE;
+			}
+			m_skirtLightStale = FALSE;
 		}
 #else
 		buildSkirt();
 #endif
 	}
+#ifdef __ANDROID__
+	if (m_skirtRelightActive && !m_skirtChunks.empty())
+		relightSkirtChunks(2);
+#endif
 	if (m_skirtChunks.empty() || m_skirtIndices == NULL)
 		return;
 	TextureClass *texture = hasTerrainAtlas() ? m_map->getTerrainTexture() : m_skirtTexture;

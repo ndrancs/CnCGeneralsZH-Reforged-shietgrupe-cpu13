@@ -33,6 +33,8 @@
 #include "Common/OptionsCatalog.h"
 #include "GameClient/ClassicTouch.h"
 #include "GameClient/Display.h"
+#include "GameClient/DisplayString.h"
+#include "GameClient/DisplayStringManager.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
@@ -47,6 +49,9 @@
 #include "Lib/Clock.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace {
 
@@ -121,7 +126,8 @@ struct TouchState
 		LIST_SCROLL,	// finger1 landed on a list box and dragged past the dead zone -- the list follows
 									// the finger, nothing goes to the window manager, release selects nothing
 		LIST_FLING,		// the finger lifted from a list mid-swipe -- the list coasts, slowing down
-		UI_PRESS			// finger1 landed directly on a GameWindow -- LEFT_BUTTON_DOWN already sent
+		UI_PRESS,			// finger1 landed directly on a GameWindow -- LEFT_BUTTON_DOWN already sent
+		RAIL_PRESS		// finger1 landed on the Mobile Classic floating shortcut rail / FPS badge
 	};
 
 	static const Int PAN_SAMPLES = 16;
@@ -229,6 +235,458 @@ struct TouchState
 };
 
 TouchState s_touch;
+
+// ------------------------------------------------------------------------------------------------
+// Mobile Classic floating collapsible HUD shortcut rail, control groups, bookmarks & FPS badge.
+// ------------------------------------------------------------------------------------------------
+
+enum RailAction
+{
+	RAIL_NONE,
+	RAIL_FPS_TOGGLE,
+	RAIL_COLLAPSE,
+	RAIL_BOX_SELECT,
+	RAIL_ATTACK_MOVE,
+	RAIL_FORCE_FIRE,
+	RAIL_STOP,
+	RAIL_SCATTER,
+	RAIL_WAYPOINT,
+	RAIL_IDLE_WORKER,
+	RAIL_SELECT_MATCHING,
+	RAIL_SELECT_ALL,
+	RAIL_VIEW_HOME,
+	RAIL_BOOKMARK_1,
+	RAIL_BOOKMARK_2,
+	RAIL_QUEUE_5X,
+	RAIL_GROUP_1,
+	RAIL_GROUP_2,
+	RAIL_GROUP_3,
+	RAIL_GROUP_4,
+	RAIL_GROUP_5
+};
+
+struct RailButton
+{
+	Int x, y, w, h;
+	RailAction action;
+	const char *label;
+	Bool supportsLongPress;
+};
+
+static const Int RAIL_MAX_BUTTONS = 24;
+static const UnsignedInt RAIL_LONG_PRESS_MS = 450;
+
+struct RailConfig
+{
+	Bool loaded;
+	Bool enabled;
+	Bool rightDocked;
+	Int cols;
+	Real scale;
+	Bool showFps;
+	Bool showGroups;
+	UnsignedInt mask;
+};
+
+struct RailShortcutDef
+{
+	RailAction action;
+	const char *label;
+	Bool supportsLongPress;
+	UnsignedInt bit;
+};
+
+static const RailShortcutDef s_railShortcuts[] =
+{
+	{ RAIL_BOX_SELECT,      "BOX", FALSE, 1u << 0 },
+	{ RAIL_ATTACK_MOVE,     "ATK", FALSE, 1u << 1 },
+	{ RAIL_FORCE_FIRE,      "FRC", FALSE, 1u << 2 },
+	{ RAIL_STOP,            "STP", FALSE, 1u << 3 },
+	{ RAIL_SCATTER,         "SCT", FALSE, 1u << 4 },
+	{ RAIL_WAYPOINT,        "WPT", FALSE, 1u << 5 },
+	{ RAIL_IDLE_WORKER,     "WRK", FALSE, 1u << 6 },
+	{ RAIL_SELECT_MATCHING, "TYP", FALSE, 1u << 7 },
+	{ RAIL_SELECT_ALL,      "ALL", FALSE, 1u << 8 },
+	{ RAIL_VIEW_HOME,       "HOM", FALSE, 1u << 9 },
+	{ RAIL_BOOKMARK_1,      "V1",  TRUE,  1u << 10 },
+	{ RAIL_BOOKMARK_2,      "V2",  TRUE,  1u << 11 },
+	{ RAIL_QUEUE_5X,        "5x",  FALSE, 1u << 12 }
+};
+static const Int RAIL_SHORTCUT_COUNT = (Int)( sizeof( s_railShortcuts ) / sizeof( s_railShortcuts[0] ) );
+
+struct RailState
+{
+	RailConfig config;
+	Bool collapsed;
+	Bool fpsCompact;
+	Bool boxSelectArmed;
+	Bool queue5xArmed;
+	Bool groupAssigned[5];
+	Bool bookmarkSaved[2];
+	RailAction pressedAction;
+	Bool longFired;
+	Bool scrolling;
+	Int scrollY;
+	Int scrollStartY;
+	Int maxScroll;
+	Int viewX, viewY, viewW, viewH;
+	Int contentH;
+	RailAction flashAction;
+	UnsignedInt flashUntilMs;
+	Int panelX, panelY, panelW, panelH;
+	RailButton buttons[RAIL_MAX_BUTTONS];
+	Int buttonCount;
+	DisplayStringManager *stringMgr;
+	DisplayString *strings[RAIL_MAX_BUTTONS];
+};
+
+static RailState s_rail = {};
+
+static void loadRailConfig( void )
+{
+	if( s_rail.config.loaded )
+		return;
+	s_rail.config.loaded = TRUE;
+	s_rail.config.enabled = TRUE;
+	s_rail.config.rightDocked = FALSE;
+	s_rail.config.cols = 1;
+	s_rail.config.scale = 1.0f;
+	s_rail.config.showFps = TRUE;
+	s_rail.config.showGroups = TRUE;
+	s_rail.config.mask = 0x1FFFu;
+
+	if( const char *env = getenv( "ZH_RAIL_ENABLED" ) )
+		s_rail.config.enabled = ( env[0] != '0' );
+	if( const char *env = getenv( "ZH_RAIL_SIDE" ) )
+		s_rail.config.rightDocked = ( strcmp( env, "right" ) == 0 );
+	if( const char *env = getenv( "ZH_RAIL_COLS" ) )
+		s_rail.config.cols = ( atoi( env ) == 2 ) ? 2 : 1;
+	if( const char *env = getenv( "ZH_RAIL_SCALE" ) )
+	{
+		if( strcmp( env, "small" ) == 0 )
+			s_rail.config.scale = 0.85f;
+		else if( strcmp( env, "large" ) == 0 )
+			s_rail.config.scale = 1.20f;
+		else
+			s_rail.config.scale = 1.0f;
+	}
+	if( const char *env = getenv( "ZH_RAIL_FPS" ) )
+		s_rail.config.showFps = ( env[0] != '0' );
+	if( const char *env = getenv( "ZH_RAIL_GROUPS" ) )
+		s_rail.config.showGroups = ( env[0] != '0' );
+	if( const char *env = getenv( "ZH_RAIL_MASK" ) )
+	{
+		char *endPtr = NULL;
+		const unsigned long parsed = strtoul( env, &endPtr, 0 );
+		if( endPtr != env )
+			s_rail.config.mask = (UnsignedInt)( parsed & 0x1FFFu );
+	}
+}
+
+static Bool railLive( void )
+{
+	loadRailConfig();
+	return s_rail.config.enabled
+		&& ClassicTouch_enabled()
+		&& TheGameLogic != NULL && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+		&& TheInGameUI != NULL && TheDisplay != NULL && TheDisplayStringManager != NULL
+		&& ( TheShell == NULL || !TheShell->isShellActive() )
+		&& TouchUI_keyboardTop() < 0;
+}
+
+static void pushMeta( GameMessage::Type type )
+{
+	if( TheMessageStream != NULL )
+		TheMessageStream->appendMessage( type );
+}
+
+static void addRailButton( Int x, Int y, Int w, Int h, RailAction action, const char *label, Bool supportsLongPress )
+{
+	if( s_rail.buttonCount >= RAIL_MAX_BUTTONS )
+		return;
+	RailButton &b = s_rail.buttons[s_rail.buttonCount++];
+	b.x = x;
+	b.y = y;
+	b.w = w;
+	b.h = h;
+	b.action = action;
+	b.label = label;
+	b.supportsLongPress = supportsLongPress;
+}
+
+static void rebuildRailLayout( void )
+{
+	loadRailConfig();
+	s_rail.buttonCount = 0;
+	s_rail.panelW = 0;
+	s_rail.panelH = 0;
+	s_rail.viewX = s_rail.viewY = s_rail.viewW = s_rail.viewH = 0;
+	s_rail.contentH = 0;
+	s_rail.maxScroll = 0;
+
+	if( !s_rail.config.enabled )
+		return;
+
+	const Int left = TouchUI_insetLeft();
+	const Int right = TouchUI_insetRight();
+	const Int top = TouchUI_insetTop();
+	const Int pad = TouchUI_dp( 4.0f );
+	const Int x0 = left + pad;
+	const Int y0 = top + pad;
+
+	// Top strip: optional FPS badge + optional Control Groups 1-5
+	const Int topH = TouchUI_dp( 24.0f );
+	Int topCursorX = x0;
+	if( s_rail.config.showFps )
+	{
+		const Int fpsW = TouchUI_dp( s_rail.fpsCompact ? 26.0f : 56.0f );
+		addRailButton( topCursorX, y0, fpsW, topH, RAIL_FPS_TOGGLE, "", FALSE );
+		topCursorX += fpsW + TouchUI_dp( 6.0f );
+	}
+	if( s_rail.config.showGroups )
+	{
+		const Int gw = TouchUI_dp( 30.0f );
+		const Int gGap = TouchUI_dp( 4.0f );
+		static const char *groupLabels[5] = { "1", "2", "3", "4", "5" };
+		for( Int i = 0; i < 5; ++i )
+		{
+			addRailButton( topCursorX, y0, gw, topH, (RailAction)( RAIL_GROUP_1 + i ), groupLabels[i], TRUE );
+			topCursorX += gw + gGap;
+		}
+	}
+
+	// Filter shortcut buttons by configured bitmask
+	Int enabledIdx[RAIL_SHORTCUT_COUNT];
+	Int enabledCount = 0;
+	for( Int i = 0; i < RAIL_SHORTCUT_COUNT; ++i )
+	{
+		if( ( s_rail.config.mask & s_railShortcuts[i].bit ) != 0 )
+			enabledIdx[enabledCount++] = i;
+	}
+	if( enabledCount == 0 )
+		return;
+
+	const Int cols = s_rail.config.cols;
+	const Real scale = s_rail.config.scale;
+	const Int bw = TouchUI_dp( 38.0f * scale );
+	const Int bh = TouchUI_dp( 30.0f * scale );
+	const Int gap = TouchUI_dp( 4.0f );
+	const Int bgPad = TouchUI_dp( 3.0f );
+	const Int stepY = bh + gap;
+
+	const Int rows = ( enabledCount + cols - 1 ) / cols;
+	const Int contentH = rows * bh + ( rows - 1 ) * gap;
+	const Int rawMaxViewH = (Int)( (Real)TheDisplay->getHeight() * 0.50f );
+	const Int minViewH = bh * 3 + gap * 2;
+	Int maxViewH = rawMaxViewH > minViewH ? rawMaxViewH : minViewH;
+	Int visibleRows = ( maxViewH + gap ) / stepY;
+	if( visibleRows < 1 )
+		visibleRows = 1;
+	if( visibleRows > rows )
+		visibleRows = rows;
+	const Int viewH = visibleRows * bh + ( visibleRows - 1 ) * gap;
+	const Bool scrollable = ( rows > visibleRows );
+	const Int scrollTrackW = scrollable ? TouchUI_dp( 6.0f ) : 0;
+
+	const Int contentW = bw * cols + gap * ( cols - 1 );
+	const Int panelW = contentW + bgPad * 2 + scrollTrackW;
+	const Int collapsedW = TouchUI_dp( 30.0f );
+	const Int collapsedH = TouchUI_dp( 34.0f );
+	const Int activeW = s_rail.collapsed ? collapsedW : panelW;
+
+	Int panelX = left + pad;
+	if( s_rail.config.rightDocked )
+	{
+		panelX = TheDisplay->getWidth() - right - pad - activeW;
+		if( panelX < pad )
+			panelX = pad;
+	}
+	const Int panelY = y0 + ( s_rail.config.rightDocked ? TouchUI_dp( 38.0f ) : TouchUI_dp( 30.0f ) );
+
+	if( s_rail.collapsed )
+	{
+		addRailButton( panelX, panelY, collapsedW, collapsedH, RAIL_COLLAPSE, s_rail.config.rightDocked ? "<<" : ">>", FALSE );
+		return;
+	}
+
+	const Int headerX = panelX + bgPad;
+	const Int headerY = panelY + bgPad;
+	const Int viewX = headerX;
+	const Int viewY = headerY + bh + gap;
+	const Int maxScroll = scrollable ? ( contentH - viewH ) : 0;
+
+	if( s_rail.scrollY < 0 )
+		s_rail.scrollY = 0;
+	if( s_rail.scrollY > maxScroll )
+		s_rail.scrollY = maxScroll;
+
+	s_rail.panelX = panelX;
+	s_rail.panelY = panelY;
+	s_rail.panelW = panelW;
+	s_rail.panelH = bgPad + bh + gap + viewH + bgPad;
+	s_rail.viewX = viewX;
+	s_rail.viewY = viewY;
+	s_rail.viewW = contentW;
+	s_rail.viewH = viewH;
+	s_rail.contentH = contentH;
+	s_rail.maxScroll = maxScroll;
+
+	// Header collapse button spans the full rail width
+	addRailButton( headerX, headerY, contentW, bh, RAIL_COLLAPSE, s_rail.config.rightDocked ? ">>" : "<<", FALSE );
+
+	// Discrete row window derived from smooth scrollY so buttons never bleed outside the panel
+	Int firstRow = scrollable ? ( ( s_rail.scrollY + stepY / 2 ) / stepY ) : 0;
+	const Int maxFirstRow = rows - visibleRows;
+	if( firstRow < 0 )
+		firstRow = 0;
+	if( firstRow > maxFirstRow )
+		firstRow = maxFirstRow;
+
+	for( Int r = 0; r < visibleRows; ++r )
+	{
+		const Int row = firstRow + r;
+		const Int by = viewY + r * stepY;
+		for( Int c = 0; c < cols; ++c )
+		{
+			const Int listIdx = row * cols + c;
+			if( listIdx >= enabledCount )
+				break;
+			const RailShortcutDef &def = s_railShortcuts[enabledIdx[listIdx]];
+			const Int bx = viewX + c * ( bw + gap );
+			addRailButton( bx, by, bw, bh, def.action, def.label, def.supportsLongPress );
+		}
+	}
+}
+
+static Bool hitRailPanel( Int px, Int py )
+{
+	return !s_rail.collapsed && s_rail.panelW > 0 && s_rail.panelH > 0
+		&& px >= s_rail.panelX && px < s_rail.panelX + s_rail.panelW
+		&& py >= s_rail.panelY && py < s_rail.panelY + s_rail.panelH;
+}
+
+static const RailButton *hitRailButton( Int px, Int py )
+{
+	for( Int i = 0; i < s_rail.buttonCount; ++i )
+	{
+		const RailButton &b = s_rail.buttons[i];
+		if( px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h )
+			return &b;
+	}
+	return NULL;
+}
+
+static void fireRailTap( RailAction action )
+{
+	switch( action )
+	{
+		case RAIL_FPS_TOGGLE:
+			s_rail.fpsCompact = !s_rail.fpsCompact;
+			break;
+		case RAIL_COLLAPSE:
+			s_rail.collapsed = !s_rail.collapsed;
+			break;
+		case RAIL_BOX_SELECT:
+			s_rail.boxSelectArmed = !s_rail.boxSelectArmed;
+			break;
+		case RAIL_ATTACK_MOVE:
+			if( TheInGameUI != NULL )
+				TheInGameUI->toggleAttackMoveToMode();
+			break;
+		case RAIL_FORCE_FIRE:
+			if( TheInGameUI != NULL )
+				TheInGameUI->toggleForceAttackArmed();
+			break;
+		case RAIL_STOP:
+			pushMeta( GameMessage::MSG_META_STOP );
+			break;
+		case RAIL_SCATTER:
+			pushMeta( GameMessage::MSG_META_SCATTER );
+			break;
+		case RAIL_WAYPOINT:
+			if( TheInGameUI != NULL )
+				TheInGameUI->setWaypointMode( !TheInGameUI->isInWaypointMode() );
+			break;
+		case RAIL_IDLE_WORKER:
+			pushMeta( GameMessage::MSG_META_SELECT_NEXT_WORKER );
+			break;
+		case RAIL_SELECT_MATCHING:
+			pushMeta( GameMessage::MSG_META_SELECT_MATCHING_UNITS );
+			break;
+		case RAIL_SELECT_ALL:
+			pushMeta( GameMessage::MSG_META_SELECT_ALL );
+			break;
+		case RAIL_VIEW_HOME:
+			pushMeta( GameMessage::MSG_META_VIEW_COMMAND_CENTER );
+			break;
+		case RAIL_BOOKMARK_1:
+			pushMeta( GameMessage::MSG_META_VIEW_VIEW1 );
+			break;
+		case RAIL_BOOKMARK_2:
+			pushMeta( GameMessage::MSG_META_VIEW_VIEW2 );
+			break;
+		case RAIL_QUEUE_5X:
+			s_rail.queue5xArmed = !s_rail.queue5xArmed;
+			break;
+		case RAIL_GROUP_1:
+		case RAIL_GROUP_2:
+		case RAIL_GROUP_3:
+		case RAIL_GROUP_4:
+		case RAIL_GROUP_5:
+			pushMeta( (GameMessage::Type)( GameMessage::MSG_META_SELECT_TEAM1 + ( action - RAIL_GROUP_1 ) ) );
+			break;
+		default:
+			break;
+	}
+	s_rail.flashAction = action;
+	s_rail.flashUntilMs = Clock_Milliseconds() + 180;
+}
+
+static void fireRailLongPress( RailAction action )
+{
+	if( action >= RAIL_GROUP_1 && action <= RAIL_GROUP_5 )
+	{
+		const Int idx = action - RAIL_GROUP_1;
+		pushMeta( (GameMessage::Type)( GameMessage::MSG_META_CREATE_TEAM1 + idx ) );
+		s_rail.groupAssigned[idx] = TRUE;
+	}
+	else if( action == RAIL_BOOKMARK_1 )
+	{
+		pushMeta( GameMessage::MSG_META_SAVE_VIEW1 );
+		s_rail.bookmarkSaved[0] = TRUE;
+	}
+	else if( action == RAIL_BOOKMARK_2 )
+	{
+		pushMeta( GameMessage::MSG_META_SAVE_VIEW2 );
+		s_rail.bookmarkSaved[1] = TRUE;
+	}
+	s_rail.flashAction = action;
+	s_rail.flashUntilMs = Clock_Milliseconds() + 400;
+}
+
+static DisplayString *railString( Int slot, const char *ascii, GameFont *font )
+{
+	if( TheDisplayStringManager != s_rail.stringMgr )
+	{
+		for( Int i = 0; i < RAIL_MAX_BUTTONS; ++i )
+			s_rail.strings[i] = NULL;
+		s_rail.stringMgr = TheDisplayStringManager;
+	}
+	if( slot < 0 || slot >= RAIL_MAX_BUTTONS || TheDisplayStringManager == NULL )
+		return NULL;
+	if( s_rail.strings[slot] == NULL )
+		s_rail.strings[slot] = TheDisplayStringManager->newDisplayString();
+	DisplayString *ds = s_rail.strings[slot];
+	if( ds == NULL )
+		return NULL;
+	if( font != NULL && ds->getFont() != font )
+		ds->setFont( font );
+	UnicodeString text;
+	text.translate( AsciiString( ascii ) );
+	if( ds->getText().compare( text ) != 0 )
+		ds->setText( text );
+	return ds;
+}
 
 // The SDL timestamp (ms) of the finger event being handled, so every message pushed in response
 // carries the same time base as SdlMouse's messages.  Set at the top of ClassicTouch_handleFinger.
@@ -545,6 +1003,26 @@ void handleFingerDown( Int64 fingerID, Int px, Int py )
 		if( TheMouse != NULL )
 			TheMouse->setTouchCursorPos( px, py );
 
+		// Floating shortcut rail / control group strip / FPS badge takes priority over GUI/battlefield.
+		if( railLive() )
+		{
+			rebuildRailLayout();
+			const RailButton *railBtn = hitRailButton( px, py );
+			if( railBtn != NULL || hitRailPanel( px, py ) )
+			{
+				s_touch.finger1 = fingerID;
+				s_touch.phase = TouchState::RAIL_PRESS;
+				s_touch.downX = s_touch.lastX = px;
+				s_touch.downY = s_touch.lastY = py;
+				s_touch.downTicks = Clock_Milliseconds();
+				s_rail.pressedAction = ( railBtn != NULL ) ? railBtn->action : RAIL_NONE;
+				s_rail.longFired = FALSE;
+				s_rail.scrolling = FALSE;
+				s_rail.scrollStartY = s_rail.scrollY;
+				return;
+			}
+		}
+
 		// A finger landing directly on a GUI window skips the PENDING classification and gets
 		// a REAL, immediate LEFT_BUTTON_DOWN instead: holding a group-panel button must start
 		// accumulating WIN_STATE_SELECTED at the physical touch-down, not 0-250ms later at a
@@ -715,6 +1193,29 @@ void handleFingerMotion( Int64 fingerID, Int px, Int py, UnsignedInt timestampMs
 	{
 		s_touch.lastX = px;
 		s_touch.lastY = py;
+		if( s_touch.phase == TouchState::RAIL_PRESS )
+		{
+			if( !s_rail.collapsed && s_rail.maxScroll > 0 && s_touch.downY >= s_rail.viewY && hitRailPanel( s_touch.downX, s_touch.downY ) )
+			{
+				const Int dy = py - s_touch.downY;
+				if( !s_rail.scrolling && abs( dy ) >= TouchUI_dp( 8.0f ) )
+				{
+					s_rail.scrolling = TRUE;
+					s_rail.pressedAction = RAIL_NONE;
+					s_rail.longFired = FALSE;
+				}
+				if( s_rail.scrolling )
+				{
+					Int next = s_rail.scrollStartY - dy;
+					if( next < 0 )
+						next = 0;
+					if( next > s_rail.maxScroll )
+						next = s_rail.maxScroll;
+					s_rail.scrollY = next;
+				}
+			}
+			return;
+		}
 		// the stored pointer follows the finger a press decision depends on, and the window the
 		// replayed wheel notches go to is the one under it
 		if( ( s_touch.phase == TouchState::UI_PRESS || s_touch.phase == TouchState::PENDING ||
@@ -789,7 +1290,7 @@ void handleFingerMotion( Int64 fingerID, Int px, Int py, UnsignedInt timestampMs
 				pushMousePosition( px, py );
 				s_touch.phase = TouchState::PLACING;
 			}
-			else if( ( Clock_Milliseconds() - s_touch.downTicks ) >= SELECT_HOLD_MS )
+			else if( s_rail.boxSelectArmed || ( Clock_Milliseconds() - s_touch.downTicks ) >= SELECT_HOLD_MS )
 			{
 				// Area selection: held past SELECT_HOLD_MS WITHOUT crossing the dead zone,
 				// then dragged -- draw a selection box instead of panning.  Quick drags (the
@@ -1081,6 +1582,7 @@ void handleFingerUp( Int64 fingerID, Bool canceled, Int px, Int py, UnsignedInt 
 			// sending it would leave the camera/selection stuck -- strictly worse than
 			// finalizing with whatever box was drawn so far.
 			pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, px, py );
+			s_rail.boxSelectArmed = FALSE;
 			break;
 		}
 
@@ -1167,6 +1669,15 @@ void handleFingerUp( Int64 fingerID, Bool canceled, Int px, Int py, UnsignedInt 
 				{
 					pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, s_touch.downX, s_touch.downY );
 					pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, s_touch.downX, s_touch.downY );
+					if( s_rail.queue5xArmed )
+					{
+						for( Int q = 0; q < 4; ++q )
+						{
+							pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, s_touch.downX, s_touch.downY );
+							pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, s_touch.downX, s_touch.downY );
+						}
+						s_rail.queue5xArmed = FALSE;
+					}
 				}
 			}
 			else
@@ -1174,6 +1685,15 @@ void handleFingerUp( Int64 fingerID, Bool canceled, Int px, Int py, UnsignedInt 
 				if( readHold )
 					TouchInput::withdrawReadButtonPress();
 				pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, s_touch.downX, s_touch.downY );
+				if( !readHold && !canceled && s_rail.queue5xArmed )
+				{
+					for( Int q = 0; q < 4; ++q )
+					{
+						pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, s_touch.downX, s_touch.downY );
+						pushMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, s_touch.downX, s_touch.downY );
+					}
+					s_rail.queue5xArmed = FALSE;
+				}
 			}
 			s_touch.deferredPress = FALSE;
 			s_touch.uiSecondPan = FALSE;
@@ -1181,6 +1701,16 @@ void handleFingerUp( Int64 fingerID, Bool canceled, Int px, Int py, UnsignedInt 
 
 			pushPointerGone();
 			TouchInput::reportUiHold( 0, 0, FALSE );
+			break;
+		}
+
+		case TouchState::RAIL_PRESS:
+		{
+			if( !canceled && !s_rail.scrolling && !s_rail.longFired && s_rail.pressedAction != RAIL_NONE )
+				fireRailTap( s_rail.pressedAction );
+			s_rail.pressedAction = RAIL_NONE;
+			s_rail.longFired = FALSE;
+			s_rail.scrolling = FALSE;
 			break;
 		}
 
@@ -1254,6 +1784,22 @@ void ClassicTouch_perFrame( void )
 		if( s_touch.phase != TouchState::IDLE )
 			s_touch.phase = TouchState::IDLE;
 		return;
+	}
+
+	if( s_touch.phase == TouchState::RAIL_PRESS && !s_rail.scrolling && !s_rail.longFired && s_rail.pressedAction != RAIL_NONE )
+	{
+		if( ( Clock_Milliseconds() - s_touch.downTicks ) >= RAIL_LONG_PRESS_MS )
+		{
+			for( Int i = 0; i < s_rail.buttonCount; ++i )
+			{
+				if( s_rail.buttons[i].action == s_rail.pressedAction && s_rail.buttons[i].supportsLongPress )
+				{
+					fireRailLongPress( s_rail.pressedAction );
+					s_rail.longFired = TRUE;
+					break;
+				}
+			}
+		}
 	}
 
 	if( s_touch.phase == TouchState::PANNING )
@@ -1387,6 +1933,131 @@ void ClassicTouch_perFrame( void )
 		{
 			s_touch.phase = TouchState::IDLE;
 			s_touch.listBox = NULL;
+		}
+	}
+}
+
+void ClassicTouch_draw( void )
+{
+	if( !railLive() )
+		return;
+
+	rebuildRailLayout();
+	const UnsignedInt nowMs = Clock_Milliseconds();
+	GameFont *font = TouchUI_font( 11.5f, TRUE );
+	const Color dropColor = GameMakeColor( 0, 0, 0, 220 );
+
+	// Subtle backdrop panel behind the expanded floating rail
+	if( !s_rail.collapsed && s_rail.panelW > 0 && s_rail.panelH > 0 )
+	{
+		TheDisplay->drawFillRect( s_rail.panelX, s_rail.panelY, s_rail.panelW, s_rail.panelH,
+			GameMakeColor( 10, 14, 20, 145 ) );
+		TheDisplay->drawOpenRect( s_rail.panelX, s_rail.panelY, s_rail.panelW, s_rail.panelH,
+			1.0f, GameMakeColor( 90, 115, 145, 160 ) );
+
+		// Subtle vertical scrollbar track & thumb when rail content overflows viewport
+		if( s_rail.maxScroll > 0 && s_rail.contentH > 0 && s_rail.viewH > 0 )
+		{
+			const Int trackW = TouchUI_dp( 3.0f );
+			const Int trackX = s_rail.panelX + s_rail.panelW - trackW - TouchUI_dp( 2.0f );
+			const Int trackY = s_rail.viewY;
+			const Int trackH = s_rail.viewH;
+			TheDisplay->drawFillRect( trackX, trackY, trackW, trackH, GameMakeColor( 30, 44, 62, 190 ) );
+
+			Int thumbH = ( trackH * s_rail.viewH ) / s_rail.contentH;
+			const Int minThumb = TouchUI_dp( 14.0f );
+			if( thumbH < minThumb )
+				thumbH = minThumb;
+			if( thumbH > trackH )
+				thumbH = trackH;
+			const Int thumbTravel = trackH - thumbH;
+			const Int thumbY = trackY + ( ( s_rail.maxScroll > 0 ) ? ( thumbTravel * s_rail.scrollY ) / s_rail.maxScroll : 0 );
+			TheDisplay->drawFillRect( trackX, thumbY, trackW, thumbH, GameMakeColor( 40, 224, 255, 220 ) );
+		}
+	}
+
+	for( Int i = 0; i < s_rail.buttonCount; ++i )
+	{
+		const RailButton &b = s_rail.buttons[i];
+		const Bool pressed = ( s_touch.phase == TouchState::RAIL_PRESS && s_rail.pressedAction == b.action );
+		const Bool flashing = ( s_rail.flashAction == b.action && (Int)( s_rail.flashUntilMs - nowMs ) > 0 );
+		const Bool atkActive = ( b.action == RAIL_ATTACK_MOVE && TheInGameUI->isInAttackMoveToMode() );
+		const Bool frcActive = ( b.action == RAIL_FORCE_FIRE && TheInGameUI->isForceAttackArmed() );
+		const Bool wptActive = ( b.action == RAIL_WAYPOINT && TheInGameUI->isInWaypointMode() );
+		const Bool boxActive = ( b.action == RAIL_BOX_SELECT && s_rail.boxSelectArmed );
+		const Bool q5xActive = ( b.action == RAIL_QUEUE_5X && s_rail.queue5xArmed );
+
+		Color fill = GameMakeColor( 18, 24, 34, 185 );
+		Color border = GameMakeColor( 105, 130, 160, 175 );
+		Color textColor = GameMakeColor( 232, 238, 246, 255 );
+
+		if( atkActive || q5xActive )
+		{
+			fill = GameMakeColor( 140, 88, 12, 225 );
+			border = GameMakeColor( 255, 190, 64, 245 );
+			textColor = GameMakeColor( 255, 240, 195, 255 );
+		}
+		else if( frcActive )
+		{
+			fill = GameMakeColor( 150, 38, 24, 225 );
+			border = GameMakeColor( 255, 110, 75, 245 );
+			textColor = GameMakeColor( 255, 228, 218, 255 );
+		}
+		else if( boxActive || wptActive )
+		{
+			fill = GameMakeColor( 14, 102, 128, 225 );
+			border = GameMakeColor( 40, 224, 255, 245 );
+			textColor = GameMakeColor( 220, 250, 255, 255 );
+		}
+		else if( flashing || pressed )
+		{
+			fill = GameMakeColor( 128, 100, 24, 225 );
+			border = GameMakeColor( 255, 214, 88, 255 );
+		}
+
+		char fpsBuf[24];
+		const char *label = b.label;
+		if( b.action == RAIL_FPS_TOGGLE )
+		{
+			const Int fps = (Int)( TheDisplay->getAverageFPS() + 0.5f );
+			if( fps >= 45 )
+				textColor = GameMakeColor( 110, 240, 140, 255 );
+			else if( fps >= 30 )
+				textColor = GameMakeColor( 255, 205, 80, 255 );
+			else
+				textColor = GameMakeColor( 255, 95, 85, 255 );
+			if( s_rail.fpsCompact )
+				snprintf( fpsBuf, sizeof( fpsBuf ), "%d", fps );
+			else
+				snprintf( fpsBuf, sizeof( fpsBuf ), "%d FPS", fps );
+			label = fpsBuf;
+		}
+
+		TheDisplay->drawFillRect( b.x, b.y, b.w, b.h, fill );
+		TheDisplay->drawOpenRect( b.x, b.y, b.w, b.h, 1.0f, border );
+
+		// Subtle gold top-right pip for assigned control groups / saved camera bookmarks
+		Bool hasPip = FALSE;
+		if( b.action >= RAIL_GROUP_1 && b.action <= RAIL_GROUP_5 )
+			hasPip = s_rail.groupAssigned[b.action - RAIL_GROUP_1];
+		else if( b.action == RAIL_BOOKMARK_1 )
+			hasPip = s_rail.bookmarkSaved[0];
+		else if( b.action == RAIL_BOOKMARK_2 )
+			hasPip = s_rail.bookmarkSaved[1];
+		if( hasPip )
+		{
+			const Int pip = TouchUI_dp( 4.0f );
+			TheDisplay->drawFillRect( b.x + b.w - pip - 2, b.y + 2, pip, pip, GameMakeColor( 255, 208, 64, 255 ) );
+		}
+
+		DisplayString *ds = railString( i, label, font );
+		if( ds != NULL )
+		{
+			Int tw = 0, th = 0;
+			ds->getSize( &tw, &th );
+			const Int tx = b.x + ( b.w - tw ) / 2;
+			const Int ty = b.y + ( b.h - th ) / 2;
+			ds->draw( tx, ty, textColor, dropColor, 1, 1 );
 		}
 	}
 }

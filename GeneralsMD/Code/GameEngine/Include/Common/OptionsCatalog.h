@@ -443,9 +443,9 @@ extern void saveOptionsToPreferences( UserPreferences& pref );
 enum
 {
 	PHONE_MAX_SHADOW_QUALITY = 1,						///< Medium, the 2048 map; High and Ray Traced are a desktop's
-	PHONE_MAX_ANISOTROPY = 4,								///< anisotropic filtering at 4x at most
+	PHONE_MAX_ANISOTROPY = 2,								///< anisotropic filtering at 2x at most on Android
 	PHONE_TEXTURE_FILTERING_ENTRY_COUNT = 3,	///< the filtering list stops at Anisotropic 4x
-	PHONE_MAX_PARTICLE_COUNT = 1500,				///< the particle slider's ceiling, the High column's middle
+	PHONE_MAX_PARTICLE_COUNT = 800,					///< trimmed ceiling to reduce late-game translucent draw/overdraw cost
 	PHONE_GPU_PARTICLE_CAPACITY = 131072,		///< the GPU particle ring at the Low preset's size
 };
 
@@ -455,7 +455,7 @@ enum
 {
 	WEAK_PHONE_MAX_SHADOW_QUALITY = 0,					///< Low, the 1024 map
 	WEAK_PHONE_TEXTURE_FILTERING_ENTRY_COUNT = 2,	///< Bilinear and Trilinear, no anisotropic sampling
-	WEAK_PHONE_MAX_PARTICLE_COUNT = 750,				///< half the phone's ceiling
+	WEAK_PHONE_MAX_PARTICLE_COUNT = 500,				///< reduced ceiling on weak phones
 };
 
 /** This phone's ceilings: the weak tier's on a weak phone, the phone's elsewhere. */

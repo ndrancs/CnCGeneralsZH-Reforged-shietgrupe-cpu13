@@ -56,6 +56,9 @@ void ClassicTouch_handleFinger( Int64 fingerID, ClassicTouchFingerEvent event, I
 /// pinch, twist, momentum) and advances the coast.
 void ClassicTouch_perFrame( void );
 
+/// Draws the Mobile Classic floating HUD shortcut rail, control groups, and live FPS badge.
+void ClassicTouch_draw( void );
+
 /// Drives ClassicTouch_perFrame from MSG_FRAME_TICK, beside the other client translators.
 class ClassicTouchTranslator : public GameMessageTranslator
 {

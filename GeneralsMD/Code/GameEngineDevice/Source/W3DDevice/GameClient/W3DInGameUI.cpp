@@ -68,6 +68,7 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/ObserverCamera.h"
 #include "GameClient/DirectStrikeHud.h"
+#include "GameClient/ClassicTouch.h"
 #include "GameClient/TouchControls.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGUICallbacks.h"
@@ -540,6 +541,7 @@ void W3DInGameUI::recordDraw( void )
 	TheDisplay->beginRecording( &m_hudOverlayDraw );
 	drawHudOverlay();
 	TouchControls_draw();		// over the command bar's windows too: a thumb's key may not hide under a panel
+	ClassicTouch_draw();		// Mobile Classic floating shortcut rail, control groups, and FPS badge
 	drawPingWheel();				// over the command bar too, for a press just above it
 	TheDisplay->endRecording();
 }
