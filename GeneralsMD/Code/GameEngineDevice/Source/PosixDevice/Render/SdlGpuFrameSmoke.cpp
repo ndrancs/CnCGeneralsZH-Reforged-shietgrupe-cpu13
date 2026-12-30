@@ -54,7 +54,12 @@ bool SdlGpuFrame::Create_Sun_Smoke()
     texture.layer_count_or_depth = texture.num_levels = 1;
     Smoke->Texture = SDL_CreateGPUTexture(GpuDevice,&texture);
     SDL_GPUSamplerCreateInfo sampler = {};
+#ifdef __ANDROID__
+    // Mali CSF Vulkan does not support linear filtering on R32G32B32A32_FLOAT.
+    sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_NEAREST;
+#else
     sampler.min_filter = sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+#endif
     sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
     sampler.address_mode_u = sampler.address_mode_v = sampler.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     Smoke->Sampler = SDL_CreateGPUSampler(GpuDevice,&sampler);
