@@ -2079,6 +2079,65 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	Int preloaded = 0, considered = 0;
 	Int64 preloadStart, preloadEnd, preloadFreq = 0;
 	preloadStart = Clock_Ticks();
+	preloadFreq = Clock_Ticks_Per_Second();
+#ifdef __ANDROID__
+	// First pass: always preload parachutes/parachutables to preserve the M8 logic-thread bone invariant.
+	for( tTemplate = TheThingFactory->firstTemplate();
+			 tTemplate;
+			 tTemplate = tTemplate->friend_getNextTemplate() )
+	{
+		if( !tTemplate->isKindOf( KINDOF_PARACHUTE ) && !tTemplate->isKindOf( KINDOF_PARACHUTABLE ) )
+			continue;
+		draw = TheThingFactory->newDrawable( tTemplate );
+		if( draw )
+		{
+			++preloaded;
+			draw->preloadAssets( timeOfDay );
+			TheGameClient->destroyDrawable( draw );
+		}
+	}
+	Bool preloadBudgetHit = FALSE;
+	for( tTemplate = TheThingFactory->firstTemplate();
+			 tTemplate;
+			 tTemplate = tTemplate->friend_getNextTemplate() )
+	{
+		++considered;
+
+		if( !preloads( tTemplate ) )
+			continue;
+		if( tTemplate->isKindOf( KINDOF_PARACHUTE ) || tTemplate->isKindOf( KINDOF_PARACHUTABLE ) )
+			continue;
+		if( !TheGlobalData->m_preloadEverything && preloadFreq )
+		{
+			const double elapsedMs = (double)(Clock_Ticks() - preloadStart) * 1000.0 / (double)preloadFreq;
+			if( elapsedMs >= 12000.0 )
+			{
+				preloadBudgetHit = TRUE;
+				break;
+			}
+		}
+
+		// create the drawable and do the preloading
+		draw = TheThingFactory->newDrawable( tTemplate );
+		if( templateAt < templateWeights.size() )
+			done += templateWeights[ templateAt++ ];
+		if( draw )
+		{
+			++preloaded;
+
+			// preload the assets
+			draw->preloadAssets( timeOfDay );
+
+			// destroy the drawable
+			TheGameClient->destroyDrawable( draw );
+			LoadScreen::stepShare( (Real)done / (Real)work );
+
+		}  // end if
+
+	}  // end for
+	if( preloadBudgetHit )
+		DEBUG_LOG(("PRELOAD: Android 12000 ms budget reached; remaining templates load on demand\n"));
+#else
 	for( tTemplate = TheThingFactory->firstTemplate();
 			 tTemplate;
 			 tTemplate = tTemplate->friend_getNextTemplate() )
@@ -2106,8 +2165,8 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		}  // end if
 
 	}  // end for
+#endif
 	preloadEnd = Clock_Ticks();
-	preloadFreq = Clock_Ticks_Per_Second();
 	DEBUG_LOG(("PRELOAD: %d of %d templates in %.0f ms\n", preloaded, considered,
 						 preloadFreq ? (Real)((double)(preloadEnd - preloadStart) * 1000.0 / (double)preloadFreq) : 0.0f));
 	getPreloadMemoryStatus(after);
