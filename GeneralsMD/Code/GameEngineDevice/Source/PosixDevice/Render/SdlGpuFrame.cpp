@@ -44,6 +44,7 @@ std::map<SdlGpuFrame *, FrameOwnerHooks> NativeOwnerHooks;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string.h>
 #ifdef __ANDROID__
 #include <jni.h>
 #include <atomic>
@@ -381,6 +382,48 @@ bool SdlGpuFrame::Configure_Presentation(bool vsync)
 		PresentationKnown = true;
 		return true;
 	}
+#ifdef __ANDROID__
+	static bool s_presentKnown = false;
+	static SDL_GPUPresentMode s_lastAppliedMode = SDL_GPU_PRESENTMODE_VSYNC;
+	const char *reqEnv = getenv("ZH_ANDROID_PRESENT_MODE");
+	const char *req = (reqEnv != NULL && reqEnv[0] != '\0') ? reqEnv : "auto";
+	const bool mailbox_supported = SDL_WindowSupportsGPUPresentMode(GpuDevice, Window, SDL_GPU_PRESENTMODE_MAILBOX);
+	const bool immediate_supported = SDL_WindowSupportsGPUPresentMode(GpuDevice, Window, SDL_GPU_PRESENTMODE_IMMEDIATE);
+	SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
+	if (strcmp(req, "vsync") == 0) {
+		mode = SDL_GPU_PRESENTMODE_VSYNC;
+	} else if (strcmp(req, "immediate") == 0) {
+		mode = immediate_supported ? SDL_GPU_PRESENTMODE_IMMEDIATE
+			: (mailbox_supported ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC);
+	} else {
+		// "auto" or "mailbox"
+		if (vsync) {
+			mode = SDL_GPU_PRESENTMODE_VSYNC;
+		} else {
+			mode = mailbox_supported ? SDL_GPU_PRESENTMODE_MAILBOX
+				: (immediate_supported ? SDL_GPU_PRESENTMODE_IMMEDIATE : SDL_GPU_PRESENTMODE_VSYNC);
+		}
+	}
+	if (PresentationKnown && s_presentKnown && s_lastAppliedMode == mode)
+		return true;
+	PresentationKnown = false;
+	SDL_GPUPresentMode applied = mode;
+	if (!Sdl_Apply_Present_Mode(mode, [this](SDL_GPUPresentMode candidate) {
+		return SDL_SetGPUSwapchainParameters(GpuDevice, Window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, candidate);
+	}, applied))
+		return false;
+	VSync = applied == SDL_GPU_PRESENTMODE_VSYNC;
+	PresentationKnown = true;
+	if (!s_presentKnown || s_lastAppliedMode != applied) {
+		const char *name = applied == SDL_GPU_PRESENTMODE_MAILBOX ? "mailbox"
+			: (applied == SDL_GPU_PRESENTMODE_IMMEDIATE ? "immediate" : "vsync");
+		fprintf(stderr, "SdlGpuFrame: Android present mode=%s (requested=%s, mailbox=%d, immediate=%d)\n",
+			name, req, mailbox_supported ? 1 : 0, immediate_supported ? 1 : 0);
+	}
+	s_lastAppliedMode = applied;
+	s_presentKnown = true;
+	return true;
+#else
 	const bool immediate_supported = !vsync
 		&& SDL_WindowSupportsGPUPresentMode(GpuDevice, Window, SDL_GPU_PRESENTMODE_IMMEDIATE);
 	const SDL_GPUPresentMode mode = Sdl_Choose_Present_Mode(vsync, immediate_supported);
@@ -398,6 +441,7 @@ bool SdlGpuFrame::Configure_Presentation(bool vsync)
 	if (applied != mode)
 		fprintf(stderr, "SdlGpuFrame: immediate presentation unavailable; restored VSync\n");
 	return true;
+#endif
 }
 
 SdlGpuFrame::~SdlGpuFrame()

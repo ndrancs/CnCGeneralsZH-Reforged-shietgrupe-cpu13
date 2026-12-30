@@ -2728,7 +2728,18 @@ void W3DDisplay::draw( void )
 		? 100 : (unsigned)TheGlobalData->m_renderScale );
 
 	updateAverageFPS();
-	if (TheGlobalData->isDynamicLODEnabled() && TheGameLogic->getShowDynamicLOD())
+#ifdef __ANDROID__
+	static Int s_androidDynamicLod = -1;
+	if (s_androidDynamicLod < 0)
+	{
+		const char *env = getenv("ZH_ANDROID_DYNAMIC_LOD");
+		s_androidDynamicLod = (env != NULL && env[0] == '0') ? 0 : 1;
+	}
+	const Bool dynamicLodActive = (TheGlobalData->isDynamicLODEnabled() || s_androidDynamicLod != 0);
+#else
+	const Bool dynamicLodActive = TheGlobalData->isDynamicLODEnabled();
+#endif
+	if (dynamicLodActive && TheGameLogic->getShowDynamicLOD())
 	{
 		DynamicGameLODLevel lod=TheGameLODManager->findDynamicLODLevel(m_averageFPS);
 		TheGameLODManager->setDynamicLODLevel(lod);
