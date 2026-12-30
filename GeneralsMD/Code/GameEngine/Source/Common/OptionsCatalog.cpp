@@ -2063,6 +2063,10 @@ void forcePhoneOptions( void )
 	// EA's heat shimmer is Heat Haze's other half on the screen; -rtShadows traces over any level
 	data->m_useHeatEffects = FALSE;
 	data->m_rtShadows = FALSE;
+#ifdef __ANDROID__
+	data->m_shadowsForProps = FALSE;
+	data->m_shadowsForProjectiles = FALSE;
+#endif
 	data->m_shadowQuality = min( data->m_shadowQuality, phoneMaxShadowQuality() );
 	// 0 is the card's own choice, which a recent one makes 16x
 	if( data->m_anisotropyLevel <= 0 || data->m_anisotropyLevel > PHONE_MAX_ANISOTROPY )

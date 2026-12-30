@@ -141,7 +141,11 @@ SdlGpuFrame::SdlGpuFrame() :
 	FlushesTotal(0),
 	FlushInFlightMost(0),
 	FlushWaits(0),
+#ifdef __ANDROID__
+	BatchDrawLimit(4096),
+#else
 	BatchDrawLimit(2048),
+#endif
 	DrawLimitFlushes(0),
 	OffscreenMs(0.0),
 	OffscreenPresents(false),
