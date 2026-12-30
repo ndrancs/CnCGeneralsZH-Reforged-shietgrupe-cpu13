@@ -2087,9 +2087,24 @@ void forcePhoneOptions( void )
 	data->m_maxParticleCount = min( data->m_maxParticleCount, phoneMaxParticleCount() );
 	if( data->m_particleCapOverride > phoneMaxParticleCount() )
 		data->m_particleCapOverride = phoneMaxParticleCount();
+#ifdef __ANDROID__
+	const char *gpuParticlesEnv = std::getenv( "ZH_ANDROID_GPU_PARTICLES" );
+	if( gpuParticlesEnv == NULL || gpuParticlesEnv[0] != '1' )
+	{
+		data->m_gpuParticleCapacity = 0;
+		data->m_gpuParticleCapacityOverride = 0;
+	}
+	else
+	{
+		data->m_gpuParticleCapacity = min( data->m_gpuParticleCapacity, (Int)PHONE_GPU_PARTICLE_CAPACITY );
+		if( data->m_gpuParticleCapacityOverride > PHONE_GPU_PARTICLE_CAPACITY )
+			data->m_gpuParticleCapacityOverride = PHONE_GPU_PARTICLE_CAPACITY;
+	}
+#else
 	data->m_gpuParticleCapacity = min( data->m_gpuParticleCapacity, (Int)PHONE_GPU_PARTICLE_CAPACITY );
 	if( data->m_gpuParticleCapacityOverride > PHONE_GPU_PARTICLE_CAPACITY )
 		data->m_gpuParticleCapacityOverride = PHONE_GPU_PARTICLE_CAPACITY;
+#endif
 }
 
 Int phoneGraphicsQualityValue( const GraphicsQualityRow &row, Int value )

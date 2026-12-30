@@ -2131,6 +2131,14 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera , RefRenderObjLis
 	// slice stopped and round past the last row, until every row has been redone since the last step
 	if (m_spreadRowsLeft > 0 && m_y > 0)
 	{
+#ifdef __ANDROID__
+		static UnsignedInt s_lastSpreadFrame = 0;
+		const UnsignedInt curSpreadFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+		const Bool allowSpread = (curSpreadFrame == 0 || curSpreadFrame < s_lastSpreadFrame || (curSpreadFrame - s_lastSpreadFrame) >= 2);
+		if (allowSpread)
+		{
+			s_lastSpreadFrame = curSpreadFrame;
+#endif
 		const UnsignedInt sliceStart = Clock_Milliseconds();
 		if (m_spreadRelightRow < 0 || m_spreadRelightRow >= m_y)
 			m_spreadRelightRow = 0;
@@ -2146,6 +2154,9 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera , RefRenderObjLis
 		m_spreadRelightRow = y1 + 1 < m_y ? y1 + 1 : 0;
 		DEBUG_LOG(("TERRAIN SPREAD UPDATE: rows %d to %d of %d in %d ms at frame %d, %d rows left\n", y0, y1, m_y,
 							 (Int)(Clock_Milliseconds() - sliceStart), TheGameLogic ? TheGameLogic->getFrame() : 0, m_spreadRowsLeft));
+#ifdef __ANDROID__
+		}
+#endif
 	}
 
 	if (m_x >= m_map->getXExtent() && m_y >= m_map->getYExtent())

@@ -396,12 +396,13 @@ bool SdlGpuFrame::Configure_Presentation(bool vsync)
 		mode = immediate_supported ? SDL_GPU_PRESENTMODE_IMMEDIATE
 			: (mailbox_supported ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC);
 	} else {
-		// "auto" or "mailbox"
-		if (vsync) {
+		// "auto" or "mailbox": prefer tear-free MAILBOX when supported to avoid FIFO present stalls
+		if (mailbox_supported) {
+			mode = SDL_GPU_PRESENTMODE_MAILBOX;
+		} else if (vsync) {
 			mode = SDL_GPU_PRESENTMODE_VSYNC;
 		} else {
-			mode = mailbox_supported ? SDL_GPU_PRESENTMODE_MAILBOX
-				: (immediate_supported ? SDL_GPU_PRESENTMODE_IMMEDIATE : SDL_GPU_PRESENTMODE_VSYNC);
+			mode = immediate_supported ? SDL_GPU_PRESENTMODE_IMMEDIATE : SDL_GPU_PRESENTMODE_VSYNC;
 		}
 	}
 	if (PresentationKnown && s_presentKnown && s_lastAppliedMode == mode)
