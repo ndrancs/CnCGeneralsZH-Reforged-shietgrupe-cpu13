@@ -32,7 +32,9 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 #include <algorithm>
+#include <cstring>
 #include <set>
+#include <utility>
 #include "Platform/SleepMilliseconds.h"
 #include "Lib/Clock.h"
 #include "GameClient/GameClient.h"
@@ -1975,6 +1977,7 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	// already and the tick loads no model (LOGIC-THREAD.md M8)
 #ifdef __ANDROID__
 	std::set<AsciiString> activeSides;
+	std::set<AsciiString> prioritySides;
 	if( ThePlayerList != NULL )
 	{
 		for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
@@ -1985,7 +1988,19 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 				AsciiString s = p->getSide();
 				s.toLower();
 				if( !s.isEmpty() )
+				{
 					activeSides.insert( s );
+					if( s != "civilian" && s != "observer" && s != "neutral" )
+					{
+						prioritySides.insert( s );
+						if( strstr( s.str(), "america" ) != NULL )
+							prioritySides.insert( AsciiString( "america" ) );
+						if( strstr( s.str(), "china" ) != NULL )
+							prioritySides.insert( AsciiString( "china" ) );
+						if( strstr( s.str(), "gla" ) != NULL )
+							prioritySides.insert( AsciiString( "gla" ) );
+					}
+				}
 			}
 		}
 	}
@@ -2035,6 +2050,11 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 			drawInfo.getNthData( i )->appendModelNames( modelNames );
 	};
 	std::vector<Int> templateWeights;
+#ifdef __ANDROID__
+	std::vector<std::pair<const ThingTemplate *, Int>> tierA;
+	std::vector<std::pair<const ThingTemplate *, Int>> tierB;
+	Int androidConsidered = 0;
+#endif
 	Drawable *draw;
 	const ThingTemplate *tTemplate;
 	Int work = 0, done = 0;
@@ -2046,6 +2066,9 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	}
 	for( tTemplate = TheThingFactory->firstTemplate(); tTemplate; tTemplate = tTemplate->friend_getNextTemplate() )
 	{
+#ifdef __ANDROID__
+		++androidConsidered;
+#endif
 		if( !preloads( tTemplate ) )
 			continue;
 		modelsOf( tTemplate );
@@ -2056,7 +2079,19 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 				++newModels;
 		}
 		const Int weight = PRELOAD_TEMPLATE_WEIGHT + PRELOAD_STATE_WEIGHT * (Int)modelNames.size() + PRELOAD_NEW_MODEL_WEIGHT * newModels;
+#ifdef __ANDROID__
+		if( !tTemplate->isKindOf( KINDOF_PARACHUTE ) && !tTemplate->isKindOf( KINDOF_PARACHUTABLE ) )
+		{
+			AsciiString ownerSide = tTemplate->getDefaultOwningSide();
+			ownerSide.toLower();
+			if( prioritySides.empty() || prioritySides.find( ownerSide ) != prioritySides.end() )
+				tierA.push_back( std::make_pair( tTemplate, weight ) );
+			else
+				tierB.push_back( std::make_pair( tTemplate, weight ) );
+		}
+#else
 		templateWeights.push_back( weight );
+#endif
 		work += weight;
 	}
 	work = max( work, 1 );
@@ -2081,6 +2116,7 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	preloadStart = Clock_Ticks();
 	preloadFreq = Clock_Ticks_Per_Second();
 #ifdef __ANDROID__
+	considered = androidConsidered;
 	// First pass: always preload parachutes/parachutables to preserve the M8 logic-thread bone invariant.
 	for( tTemplate = TheThingFactory->firstTemplate();
 			 tTemplate;
@@ -2097,44 +2133,39 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		}
 	}
 	Bool preloadBudgetHit = FALSE;
-	for( tTemplate = TheThingFactory->firstTemplate();
-			 tTemplate;
-			 tTemplate = tTemplate->friend_getNextTemplate() )
+	Int priorityPreloaded = 0;
+	Int otherPreloaded = 0;
+	auto preloadTier = [&]( const std::vector<std::pair<const ThingTemplate *, Int>> &tier, Int &tierCount )
 	{
-		++considered;
-
-		if( !preloads( tTemplate ) )
-			continue;
-		if( tTemplate->isKindOf( KINDOF_PARACHUTE ) || tTemplate->isKindOf( KINDOF_PARACHUTABLE ) )
-			continue;
-		if( !TheGlobalData->m_preloadEverything && preloadFreq )
+		for( size_t i = 0; i < tier.size(); ++i )
 		{
-			const double elapsedMs = (double)(Clock_Ticks() - preloadStart) * 1000.0 / (double)preloadFreq;
-			if( elapsedMs >= 12000.0 )
+			if( !TheGlobalData->m_preloadEverything && preloadFreq )
 			{
-				preloadBudgetHit = TRUE;
-				break;
+				const double elapsedMs = (double)(Clock_Ticks() - preloadStart) * 1000.0 / (double)preloadFreq;
+				if( elapsedMs >= 12000.0 )
+				{
+					preloadBudgetHit = TRUE;
+					break;
+				}
+			}
+			const std::pair<const ThingTemplate *, Int> &entry = tier[i];
+			draw = TheThingFactory->newDrawable( entry.first );
+			done += entry.second;
+			if( draw )
+			{
+				++preloaded;
+				++tierCount;
+				draw->preloadAssets( timeOfDay );
+				TheGameClient->destroyDrawable( draw );
+				LoadScreen::stepShare( (Real)done / (Real)work );
 			}
 		}
-
-		// create the drawable and do the preloading
-		draw = TheThingFactory->newDrawable( tTemplate );
-		if( templateAt < templateWeights.size() )
-			done += templateWeights[ templateAt++ ];
-		if( draw )
-		{
-			++preloaded;
-
-			// preload the assets
-			draw->preloadAssets( timeOfDay );
-
-			// destroy the drawable
-			TheGameClient->destroyDrawable( draw );
-			LoadScreen::stepShare( (Real)done / (Real)work );
-
-		}  // end if
-
-	}  // end for
+	};
+	preloadTier( tierA, priorityPreloaded );
+	if( !preloadBudgetHit )
+		preloadTier( tierB, otherPreloaded );
+	DEBUG_LOG(("PRELOAD: Android priority=%d/%zu other=%d/%zu (budgetHit=%d)\n",
+		priorityPreloaded, tierA.size(), otherPreloaded, tierB.size(), preloadBudgetHit ? 1 : 0));
 	if( preloadBudgetHit )
 		DEBUG_LOG(("PRELOAD: Android 12000 ms budget reached; remaining templates load on demand\n"));
 #else

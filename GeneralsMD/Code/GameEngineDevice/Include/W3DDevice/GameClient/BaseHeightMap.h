@@ -546,6 +546,12 @@ protected:
 		DX8VertexBufferClass *blendVertices;	///< the layer laid over where two patches meet, its share in the alpha; NULL for none
 		Int blendQuads;
 		Vector3 low, high;
+#ifdef __ANDROID__
+		std::vector<VERTEX_FORMAT> baseVerts;
+		std::vector<VERTEX_FORMAT> blendVerts;
+		std::vector<Vector3> baseNormals;
+		std::vector<UnsignedInt> blendToBase;
+#endif
 	};
 	DX8VertexBufferClass *makeSkirtVertices(const std::vector<VERTEX_FORMAT> &verts);
 	std::vector<SkirtChunk> m_skirtChunks;
@@ -558,6 +564,11 @@ protected:
 	UnsignedInt m_skirtBuiltFrame;	///< WW3D frame count when buildSkirt last completed
 	Real m_skirtBuiltLight[6];	///< terrain ambient + diffuse RGB when buildSkirt last ran
 	Bool m_skirtBuiltLightValid;
+#ifdef __ANDROID__
+	size_t m_skirtRelightCursor;
+	Bool m_skirtRelightActive;
+	void relightSkirtChunks(Int maxChunks);
+#endif
 	std::vector<Int> m_skirtVisible;	///< the chunks drawSkirt drew last, which drawSkirtFade draws again
 	Bool m_skirtFadePending;	///< drawSkirt drew and drawSkirtFade has not yet
 	Bool m_skirtFadeMirrored;	///< that drawSkirt was into Modern's mirror, both sides
