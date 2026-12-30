@@ -260,27 +260,43 @@ bool SdlPostProcess::Prepare(SdlGpuFrame &frame, const SdlTarget &presentation,
             return s.fail("unsupported post effect or bloom ordering");
     }
     s.Settings = requested;
+    if (!frame.Supports_Scene_Depth()) {
+        unsigned outCount = 0;
+        for (unsigned i = 0; i < s.Settings.Count; ++i) {
+            if (s.Settings.Chain[i] != DX11_POST_AO)
+                s.Settings.Chain[outCount++] = s.Settings.Chain[i];
+        }
+        s.Settings.Count = outCount;
+        if (!s.Settings.Count) {
+            s.LastError.clear();
+            return true;
+        }
+    }
     s.Settings.BloomThreshold = std::max(requested.BloomThreshold, 0.0f);
     s.Settings.BloomIntensity = std::max(requested.BloomIntensity, 0.0f);
     s.Settings.BloomSaturation = std::max(0.0f, std::min(requested.BloomSaturation, 3.0f));
     s.Settings.Clarity = std::max(0.0f, std::min(requested.Clarity, 2.0f));
     s.Settings.AdditiveGain = std::max(requested.AdditiveGain, 1.0f);
+#ifdef __ANDROID__
+    s.Settings.BlurPasses = std::max(1u, std::min(requested.BlurPasses, 2u));
+#else
     s.Settings.BlurPasses = std::max(1u, std::min(requested.BlurPasses, PostProcess::BLOOM_BLUR_PASS_LIMIT));
+#endif
     s.Settings.Grade = std::max(0.0f, std::min(requested.Grade, 1.0f));
     s.Owner = &frame; s.Device = frame.Device();
-    const bool hdr = requested.Chain[0] == DX11_POST_BLOOM;
+    const bool hdr = s.Settings.Chain[0] == DX11_POST_BLOOM;
     const bool bloom = hdr && (s.Settings.BloomIntensity > 0 || s.Settings.Clarity > 0);
     std::vector<PostShaderProgram> needed = {hdr ? POST_SHADER_TONE_MAP : POST_SHADER_COPY};
     bool chainAO = false;
-    for (unsigned i = 0; i < requested.Count; ++i) {
-        if (requested.Chain[i] == DX11_POST_BLOOM) {
+    for (unsigned i = 0; i < s.Settings.Count; ++i) {
+        if (s.Settings.Chain[i] == DX11_POST_BLOOM) {
             if (bloom) {
                 needed.push_back(POST_SHADER_BLOOM_EXTRACT); needed.push_back(POST_SHADER_BLOOM_BLUR);
                 needed.push_back(requested.InternalHDR ? POST_SHADER_BLOOM_COMPOSITE_WIDE : POST_SHADER_BLOOM_COMPOSITE);
             } else needed.push_back(requested.InternalHDR ? POST_SHADER_TONE_MAP_WIDE : POST_SHADER_TONE_MAP);
-        } else if (requested.Chain[i] == DX11_POST_AO) {
+        } else if (s.Settings.Chain[i] == DX11_POST_AO) {
             chainAO = true; needed.push_back(POST_SHADER_COPY); // early/missing-depth AO bypass still presents
-        } else needed.push_back(PostShader_Simple_Effect(requested.Chain[i]));
+        } else needed.push_back(PostShader_Simple_Effect(s.Settings.Chain[i]));
     }
     if (!s.programs(needed, format)) return false;
     if (chainAO && !s.Occlusion.Prepare_Final(frame, format)) return s.fail(s.Occlusion.Error());
@@ -347,7 +363,7 @@ bool SdlPostProcess::Finish(SdlGpuFrame &frame, const SdlTarget &scene, const Sd
                     i == 0 ? SdlGpuFrame::Target_Colour_Format(scene) : s.Targets.Format);
                 applied = s.Occlusion.Filter_Final(frame, scene, input, destination, *beforePost);
             }
-            if (!earlyOccluded && !applied)
+            if (!earlyOccluded && !applied && frame.Supports_Scene_Depth())
                 s.fail(beforePost ? s.Occlusion.Error() : "final AO bypassed: fresh BeforePost depth was not supplied");
             if (!applied && !s.pass(POST_SHADER_COPY, source, scene.Width, scene.Height, destination)) return false;
         } else if (!s.pass(PostShader_Simple_Effect(s.Settings.Chain[i]), source,
