@@ -7807,6 +7807,13 @@ Bool Pathfinder::checkForAdjust(Object *obj, const LocomotorSet& locomotorSet, B
 			if (groupDest) {
 				tightenPath(obj, locomotorSet, &adjustDest, groupDest);
 				// Check to see if it is a long way to get to the adjusted destination.
+				// checkPathCost will otherwise run a bounded A* search even when terrain
+				// zones already prove that the group target and this candidate cannot connect.
+				// In that case the search can only return MAX_COST, which is rejected below.
+				if (!clientSafeQuickDoesPathExist(locomotorSet, groupDest, &adjustDest)) {
+					theAdjustRejectedForGroup = true;
+					return false;
+				}
 				Int cost = checkPathCost(obj, locomotorSet, groupDest, &adjustDest);
 				Int dx = IABS(groupDest->x-adjustDest.x);
 				Int dy = IABS(groupDest->y-adjustDest.y);
