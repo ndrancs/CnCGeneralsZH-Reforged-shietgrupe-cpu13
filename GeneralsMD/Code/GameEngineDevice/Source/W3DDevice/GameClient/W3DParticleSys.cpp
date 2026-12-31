@@ -2817,6 +2817,10 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	// leaves out what neither would draw: drawable systems, empty ones and ones the player cannot see.
 	refreshFrameView();
 	m_billboardFills.clear();
+#ifdef __ANDROID__
+	static std::vector<VertexFormatXYZNDUV2> s_androidDirectVerts;
+	size_t totalDirectVerts = 0;
+#endif
 	for (size_t v = 0; v < m_frameView.size(); ++v)
 	{
 		ParticleSystem *sys = m_frameView[ v ].system;
@@ -2829,9 +2833,17 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 		BillboardFill fill;
 		if (sys->isUsingStreak() || !sys->shouldBillboard() || sys->getVolumeParticleDepth() > 1
-				|| !particlePresetShader( sys->getShaderType(), &fill.shader )
-				|| !PointGroupClass::Would_Sort_Billboards( fill.shader ))
+				|| !particlePresetShader( sys->getShaderType(), &fill.shader ))
 			continue;
+		const bool sortedBillboard = PointGroupClass::Would_Sort_Billboards( fill.shader );
+#ifdef __ANDROID__
+		const bool directAdditive = !sortedBillboard && (sys->getShaderType() == ParticleSystemInfo::ADDITIVE);
+		if (!sortedBillboard && !directAdditive)
+			continue;
+#else
+		if (!sortedBillboard)
+			continue;
+#endif
 
 		const Int particles = (Int)sys->getParticleCount();
 		fill.fade = m_frameView[ v ].fade;
@@ -2845,7 +2857,25 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			: sys->getTemplate()->getFlipbookGridLog2() != 0 ? RenderParticles::CARD_FLIPBOOK : RenderParticles::CARD_PLAIN;
 		fill.hardEdge = sys->isAttachedToMine();
 		fill.texture = particleTexture( sys->getParticleTypeName() );
+#ifdef __ANDROID__
+		if (directAdditive)
+		{
+			fill.directBatch = TRUE;
+			fill.directOffset = totalDirectVerts;
+			totalDirectVerts += (size_t)fill.capacity * 4;
+			fill.range.Array = NULL;
+			fill.range.Vertices = NULL;
+			fill.range.Offset = 0;
+		}
+		else
+		{
+			fill.directBatch = FALSE;
+			fill.directOffset = 0;
+			PointGroupClass::Reserve_Sorted_Billboards( fill.capacity, &fill.range );
+		}
+#else
 		PointGroupClass::Reserve_Sorted_Billboards( fill.capacity, &fill.range );
+#endif
 		m_billboardFills.push_back( fill );
 	}
 
@@ -2918,6 +2948,18 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	fillJob.glowAfterShade = fillJob.glowAfterShade
 		|| SunShadow::OwnsSceneShadows(DX8Wrapper::_Get_D3D_Device());
 #endif
+#ifdef __ANDROID__
+	if (totalDirectVerts > 0)
+	{
+		if (s_androidDirectVerts.size() < totalDirectVerts)
+			s_androidDirectVerts.resize( totalDirectVerts );
+		for (size_t i = 0; i < m_billboardFills.size(); ++i)
+		{
+			if (m_billboardFills[ i ].directBatch)
+				m_billboardFills[ i ].range.Vertices = s_androidDirectVerts.data() + m_billboardFills[ i ].directOffset;
+		}
+	}
+#endif
 	JobSystem::parallel_for( (Int)m_billboardFills.size(), BILLBOARD_FILLS_PER_CLAIM, fillBillboards, &fillJob );
 
 	s_fieldPos.clear();
@@ -2960,6 +3002,24 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		batch.angle.clear();
 		batch.frame.clear();
 	}
+
+	struct AndroidDirectBatch
+	{
+		TextureClass *texture;
+		ShaderClass shader;
+		std::vector<size_t> fillIndices;
+		Int totalQuads;
+	};
+	static std::vector<AndroidDirectBatch> s_androidDirectBatches;
+	static std::vector<VertexFormatXYZNDUV2> s_androidDirectScratch;
+	size_t activeDirectBatches = 0;
+	for (size_t b = 0; b < s_androidDirectBatches.size(); ++b)
+	{
+		AndroidDirectBatch &batch = s_androidDirectBatches[b];
+		REF_PTR_RELEASE(batch.texture);
+		batch.fillIndices.clear();
+		batch.totalQuads = 0;
+	}
 #endif
 
 	size_t nextFill = 0;
@@ -2971,9 +3031,56 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		// first, as a reserved system is never a smudge
 		if (nextFill < m_billboardFills.size() && m_billboardFills[ nextFill ].system == sys)
 		{
-			BillboardFill &fill = m_billboardFills[ nextFill++ ];
+			const size_t fillIdx = nextFill++;
+			BillboardFill &fill = m_billboardFills[ fillIdx ];
+#ifdef __ANDROID__
+			if (fill.directBatch)
+			{
+				if (fill.drawn > 0)
+				{
+					const unsigned int shaderBits = fill.shader.Get_Bits();
+					AndroidDirectBatch *target = NULL;
+					for (size_t b = 0; b < activeDirectBatches; ++b)
+					{
+						AndroidDirectBatch &cand = s_androidDirectBatches[b];
+						if (cand.texture == fill.texture && cand.shader.Get_Bits() == shaderBits)
+						{
+							target = &cand;
+							break;
+						}
+					}
+					if (target == NULL)
+					{
+						if (activeDirectBatches < s_androidDirectBatches.size())
+						{
+							target = &s_androidDirectBatches[activeDirectBatches++];
+						}
+						else
+						{
+							s_androidDirectBatches.emplace_back();
+							target = &s_androidDirectBatches.back();
+							target->texture = NULL;
+							target->totalQuads = 0;
+							++activeDirectBatches;
+						}
+						target->texture = fill.texture;
+						if (target->texture != NULL)
+							target->texture->Add_Ref();
+						target->shader = fill.shader;
+					}
+					target->fillIndices.push_back( fillIdx );
+					target->totalQuads += fill.drawn;
+				}
+			}
+			else
+			{
+				PointGroupClass::Insert_Sorted_Billboards( &fill.range, fill.drawn, fill.texture, fill.shader, fill.glow != FALSE, fill.look,
+					sys->getTemplate()->isEmissive() != FALSE, fill.hardEdge != FALSE );
+			}
+#else
 			PointGroupClass::Insert_Sorted_Billboards( &fill.range, fill.drawn, fill.texture, fill.shader, fill.glow != FALSE, fill.look,
 				sys->getTemplate()->isEmissive() != FALSE, fill.hardEdge != FALSE );
+#endif
 			m_fieldParticleCount += fill.fieldIncrement * fill.drawn;
 			m_onScreenParticleCount += fill.drawn;
 #ifdef DEBUG_LOGGING
@@ -3298,6 +3405,31 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	}// next system
 
 #ifdef __ANDROID__
+	for( size_t b = 0; b < activeDirectBatches; ++b )
+	{
+		AndroidDirectBatch &batch = s_androidDirectBatches[b];
+		if( batch.totalQuads > 0 )
+		{
+			const size_t neededVerts = (size_t)batch.totalQuads * 4;
+			if( s_androidDirectScratch.size() < neededVerts )
+				s_androidDirectScratch.resize( neededVerts );
+			size_t dstOffset = 0;
+			for( size_t i = 0; i < batch.fillIndices.size(); ++i )
+			{
+				const BillboardFill &fill = m_billboardFills[ batch.fillIndices[i] ];
+				const size_t verts = (size_t)fill.drawn * 4;
+				std::memcpy( s_androidDirectScratch.data() + dstOffset, fill.range.Vertices,
+					verts * sizeof(VertexFormatXYZNDUV2) );
+				dstOffset += verts;
+			}
+			PointGroupClass::Draw_Direct_Billboards( s_androidDirectScratch.data(), batch.totalQuads,
+				batch.texture, batch.shader );
+		}
+		REF_PTR_RELEASE(batch.texture);
+		batch.fillIndices.clear();
+		batch.totalQuads = 0;
+	}
+
 	if( m_pointGroup != NULL )
 	{
 		for( size_t b = 0; b < activePointBatches; ++b )
