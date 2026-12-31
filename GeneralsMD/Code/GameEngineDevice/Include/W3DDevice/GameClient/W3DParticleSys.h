@@ -116,6 +116,10 @@ public:
 		Bool																		glow;							///< written by the job: the fire's glow is in the normals, not the colour
 		RenderParticles::CardLook								look;							///< what goes in v2: FireLook's age and seed, or a flipbook's next frame
 		Bool																		hardEdge;					///< ParticleSystem::isAttachedToMine: no soft particle fade (Insert_Sorted_Billboards)
+#ifdef __ANDROID__
+		Bool																		directBatch;			///< additive billboard filled in parallel and drawn via Draw_Direct_Billboards
+		size_t																	directOffset;			///< vertex offset inside s_androidDirectVerts
+#endif
 	};
 
 	/// One particle the sun's smoke map can take, as the last particle update left it.
