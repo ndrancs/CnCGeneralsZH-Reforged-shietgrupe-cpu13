@@ -987,16 +987,12 @@ bool SdlGpuFrame::Capture_Scene_Colour(const SdlTarget &source, SDL_GPUTexture *
 {
 	if (!source.Colour || !source.Width || !source.Height || !destination ||
 		destination == source.Colour || destination == source.Depth) return false;
-	if (Has_Pending_Work() && !Flush("scene_colour_capture")) return false;
-	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
-	if (!commands) return false;
-	SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
-	if (!copy) { SDL_CancelGPUCommandBuffer(commands); return false; }
-	SDL_GPUTextureLocation from = {}, to = {};
-	from.texture = source.Colour; to.texture = destination;
-	SDL_CopyGPUTextureToTexture(copy, &from, &to, source.Width, source.Height, 1, false);
-	SDL_EndGPUCopyPass(copy);
-	return SerializeSubmits ? Submit(commands) : Submit_Flush(commands);
+	// Keep the snapshot in the recorded command order. Record_Passes closes the current scene pass at
+	// this blit, copies its completed colour, then resumes later draws; a separate submission here cost
+	// one command-buffer flush for every view containing a cloak model.
+	const int32_t rectangle[4] = { 0, 0, (int32_t)source.Width, (int32_t)source.Height };
+	Record_Blit(source.Colour, rectangle, destination, rectangle, false);
+	return true;
 }
 
 bool SdlGpuFrame::Resize(unsigned int width, unsigned int height, ResizeFailure *failure)

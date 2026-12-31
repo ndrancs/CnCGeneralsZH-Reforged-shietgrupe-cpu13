@@ -536,7 +536,7 @@ bool PosixDevice9::Takes_Model_Effect(unsigned effect)
     if (!s.ModelColour || s.ModelWidth != main.Target.Width || s.ModelHeight != main.Target.Height
         || s.ModelFormat != format) {
         SDL_GPUTextureCreateInfo info = {}; info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = SDL_GPUTextureFormat(format); info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        info.format = SDL_GPUTextureFormat(format); info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         info.width = main.Target.Width; info.height = main.Target.Height; info.layer_count_or_depth = info.num_levels = 1;
         SDL_GPUTexture *replacement = SDL_CreateGPUTexture(Gpu->Device(), &info);
         if (!replacement) { s.ModelRefusedKey = main.Key; return false; }
