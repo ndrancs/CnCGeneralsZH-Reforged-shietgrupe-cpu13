@@ -1330,7 +1330,17 @@ void GameClient::update( void )
 		draw->setShroudForDraw( status, FALSE );
 	}
 	// ponytail: one a pass, which a pass a tick keeps up with; a loop if a bomb ever leaves more
-	if( wrecksLying > KeptWreck::MOST_HULKS )
+	Int wreckLimit = KeptWreck::MOST_HULKS;
+#ifdef __ANDROID__
+	if( const char *limit = std::getenv( "ZH_ANDROID_WRECK_LIMIT" ) )
+	{
+		char *end = NULL;
+		long value = std::strtol( limit, &end, 10 );
+		if( end != limit && *end == '\0' && value >= 0 && value <= KeptWreck::MOST_HULKS )
+			wreckLimit = (Int)value;
+	}
+#endif
+	if( wrecksLying > wreckLimit )
 		oldestWreck->takeWreck();
 	GameEngine_notePark( PARK_DRAWREADS, parkStart );
 

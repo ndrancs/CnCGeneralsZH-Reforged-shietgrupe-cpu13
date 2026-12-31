@@ -26,6 +26,13 @@
 #include <string.h>
 
 #include <mutex>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <cstring>
+#ifdef __ANDROID__
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -51,6 +58,73 @@ SDL_ShaderCross_SPIRV_Info spirv_info(const std::vector<unsigned char> & spirv, 
 	return info;
 }
 
+
+// App-private, build-versioned cache. Store the full source as well as its hash:
+// collisions and truncated files are misses, never a different shader.
+std::string shader_cache_path(const std::string &source, SDL3_ShaderStage stage)
+{
+	const char *folder = std::getenv("ZH_SHADER_CACHE_DIR");
+	if (!folder || !*folder || source.size() > 1024 * 1024) return {};
+	uint64_t hash = 14695981039346656037ull;
+	for (unsigned char c : source) hash = (hash ^ c) * 1099511628211ull;
+	char name[64];
+	std::snprintf(name, sizeof(name), "/v1-%d-%016llx.bin", (int)stage, (unsigned long long)hash);
+	return std::string(folder) + name;
+}
+
+uint32_t shader_cache_checksum(const std::vector<unsigned char> &bytes)
+{
+	uint32_t hash = 2166136261u;
+	for (unsigned char byte : bytes) hash = (hash ^ byte) * 16777619u;
+	return hash;
+}
+
+bool read_shader_cache(const std::string &path, const std::string &source, std::vector<unsigned char> &spirv)
+{
+	if (path.empty()) return false;
+	FILE *file = std::fopen(path.c_str(), "rb");
+	if (!file) return false;
+	uint32_t header[4] = {};
+	bool ok = std::fread(header, sizeof(header), 1, file) == 1
+		&& header[0] == 0x5a485302 && header[1] == source.size()
+		&& header[2] >= 20 && header[2] <= 4 * 1024 * 1024 && header[2] % 4 == 0;
+	if (ok) {
+		std::string stored(header[1], '\0');
+		ok = (stored.empty() || std::fread(&stored[0], 1, stored.size(), file) == stored.size()) && stored == source;
+		if (ok) {
+			spirv.resize(header[2]);
+			ok = std::fread(spirv.data(), 1, spirv.size(), file) == spirv.size() && std::fgetc(file) == EOF;
+			uint32_t magic = 0;
+			std::memcpy(&magic, spirv.data(), sizeof(magic));
+			ok = ok && magic == 0x07230203 && shader_cache_checksum(spirv) == header[3];
+		}
+	}
+	std::fclose(file);
+	if (!ok) spirv.clear();
+	return ok;
+}
+
+void write_shader_cache(const std::string &path, const std::string &source, const std::vector<unsigned char> &spirv)
+{
+	if (path.empty() || spirv.empty() || spirv.size() > 4 * 1024 * 1024) return;
+	// mkstemp avoids collisions between processes; rename publishes complete files.
+	std::string temporary = path + ".XXXXXX";
+	std::vector<char> name(temporary.begin(), temporary.end()); name.push_back(0);
+#ifdef __ANDROID__
+	int fd = mkstemp(name.data());
+	if (fd < 0) return;
+	FILE *file = fdopen(fd, "wb");
+	if (!file) { close(fd); std::remove(name.data()); return; }
+	uint32_t header[4] = {0x5a485302, (uint32_t)source.size(), (uint32_t)spirv.size(), shader_cache_checksum(spirv)};
+	bool ok = std::fwrite(header, sizeof(header), 1, file) == 1
+		&& std::fwrite(source.data(), 1, source.size(), file) == source.size()
+		&& std::fwrite(spirv.data(), 1, spirv.size(), file) == spirv.size();
+	if (std::fclose(file) != 0) ok = false;
+	if (ok) std::rename(name.data(), path.c_str());
+	std::remove(name.data());
+#endif
+}
+
 } // namespace
 
 // The one place the HLSL front end is named (see the header).  glslang's defaults are what the
@@ -67,6 +141,8 @@ bool SDL3_Compile_HLSL_To_SPIRV(const std::string & hlsl, SDL3_ShaderStage shade
 	std::call_once(glslang_ready, []() { glslang_initialize_process(); });
 	spirv.clear();
 	log.clear();
+	const std::string cachePath = shader_cache_path(hlsl, shader_stage);
+	if (read_shader_cache(cachePath, hlsl, spirv)) return true;
 
 	const glslang_stage_t stage = shader_stage == SDL3_ShaderStage::Compute ? GLSLANG_STAGE_COMPUTE
 		: shader_stage == SDL3_ShaderStage::Vertex ? GLSLANG_STAGE_VERTEX : GLSLANG_STAGE_FRAGMENT;
@@ -110,6 +186,7 @@ bool SDL3_Compile_HLSL_To_SPIRV(const std::string & hlsl, SDL3_ShaderStage shade
 	}
 	glslang_program_delete(program);
 	glslang_shader_delete(shader);
+	if (ok) write_shader_cache(cachePath, hlsl, spirv);
 	return ok;
 }
 

@@ -2073,6 +2073,18 @@ void forcePhoneOptions( void )
 	data->m_useHeatEffects = FALSE;
 	data->m_rtShadows = FALSE;
 #ifdef __ANDROID__
+	if( const char *mode = std::getenv( "ZH_ANDROID_SHADOW_MODE" ) )
+	{
+		if( mode[0] == '0' || mode[0] == '1' )
+		{
+			data->m_useShadowVolumes = FALSE;
+			data->m_useShadowVolumesForSkins = FALSE;
+			data->m_shadowMap = FALSE;
+			data->m_useShadowDecals = mode[0] == '1';
+		}
+	}
+	if( const char *clouds = std::getenv( "ZH_ANDROID_CLOUD_SHADOWS" ) )
+		if( clouds[0] == '0' ) data->m_useCloudMap = FALSE;
 	data->m_shadowsForProps = FALSE;
 	data->m_shadowsForProjectiles = FALSE;
 #endif
