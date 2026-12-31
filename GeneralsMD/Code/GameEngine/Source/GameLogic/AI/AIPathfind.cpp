@@ -61,6 +61,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameNetwork/NetworkInterface.h"
 
 #include "Common/UnitTimings.h" //Contains the DO_UNIT_TIMINGS define jba.	
 
@@ -9176,7 +9177,12 @@ void Pathfinder::processPathfindQueue(void)
 	const Int depth = m_humanQueue.depth() + m_computerQueue.depth();
 	if (!(m_flowField && m_flowField->isReady()))
 	{
-		if (depth > PATHFIND_DEEP_QUEUE)
+#ifdef __ANDROID__
+		const Bool allowDeepRamp = (TheNetwork != NULL);
+#else
+		const Bool allowDeepRamp = TRUE;
+#endif
+		if (allowDeepRamp && depth > PATHFIND_DEEP_QUEUE)
 			requestCap += (depth - PATHFIND_DEEP_QUEUE) / PATHFIND_DEEP_STEP;
 		if (requestCap > PATHFIND_REQUESTS_PER_FRAME_DEEP)
 			requestCap = PATHFIND_REQUESTS_PER_FRAME_DEEP;
