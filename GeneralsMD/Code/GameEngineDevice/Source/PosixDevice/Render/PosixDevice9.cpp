@@ -190,6 +190,10 @@ PosixDevice9::~PosixDevice9()
 			" %u of the flushes for the draw limit (%u draws)\n",
 			Gpu->Flushes_Total(), Gpu->Flushes_In_Flight_Most(), Gpu->Flush_Waits(), Gpu->Flush_Limit(),
 			Gpu->Draw_Limit_Flushes(), Gpu->Batch_Draw_Limit());
+		if (Mirrors != NULL) {
+			fprintf(stderr, "PosixDevice9: resource update flushes %u, texture uploads %u, buffer uploads %u\n",
+				Mirrors->Stale_Flushes(), Mirrors->Textures_Uploaded(), Mirrors->Buffers_Uploaded());
+		}
 		for (std::map<std::string, unsigned int>::const_iterator it = DrawRefusals.begin(); it != DrawRefusals.end(); ++it) {
 			fprintf(stderr, "PosixDevice9:   refused %u: %s\n", it->second, it->first.c_str());
 		}
