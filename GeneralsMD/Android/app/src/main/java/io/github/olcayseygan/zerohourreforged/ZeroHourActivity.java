@@ -174,7 +174,13 @@ public class ZeroHourActivity extends SDLActivity {
             boolean railHaptics = prefs.getBoolean(LauncherActivity.PREF_RAIL_HAPTICS, true);
             boolean railFps = prefs.getBoolean(LauncherActivity.PREF_RAIL_FPS, true);
             boolean railGroups = prefs.getBoolean(LauncherActivity.PREF_RAIL_GROUPS, true);
-            int railMask = prefs.getInt(LauncherActivity.PREF_RAIL_MASK, 0x7FFF);
+            int railMask = prefs.getInt(LauncherActivity.PREF_RAIL_MASK, 0xFFFFF);
+            boolean smokeSortQuant = prefs.getBoolean(LauncherActivity.PREF_SMOKE_SORT_QUANT, true);
+            int railAlphaPct = prefs.getInt(LauncherActivity.PREF_RAIL_ALPHA_PCT, 85);
+            int railScalePct = prefs.getInt(LauncherActivity.PREF_RAIL_SCALE_PCT, 100);
+            int boxDelayMs = prefs.getInt(LauncherActivity.PREF_TOUCH_BOX_DELAY, 250);
+            int panPct = prefs.getInt(LauncherActivity.PREF_TOUCH_PAN_PCT, 100);
+            int zoomPct = prefs.getInt(LauncherActivity.PREF_TOUCH_ZOOM_PCT, 100);
 
             Os.setenv("ZH_ANDROID_RENDER_LINES", String.valueOf(renderLines), true);
             Os.setenv("ZH_ANDROID_PRELOAD_MS", String.valueOf(preloadMs), true);
@@ -186,15 +192,21 @@ public class ZeroHourActivity extends SDLActivity {
             Os.setenv("ZH_ANDROID_PRESENT_MODE", presentMode != null ? presentMode : "auto", true);
             Os.setenv("ZH_ANDROID_FPS_CAP", String.valueOf(fpsCap), true);
             Os.setenv("ZH_ANDROID_MIP_BIAS", mipBias != null ? mipBias : "0.0", true);
+            Os.setenv("ZH_ANDROID_SMOKE_SORT_QUANT", smokeSortQuant ? "24" : "0", true);
             Os.setenv("ZH_RAIL_ENABLED", railEnabled ? "1" : "0", true);
             Os.setenv("ZH_RAIL_SIDE", railSide != null ? railSide : "left", true);
             Os.setenv("ZH_RAIL_COLS", String.valueOf(railCols), true);
             Os.setenv("ZH_RAIL_SCALE", railScale != null ? railScale : "medium", true);
+            Os.setenv("ZH_RAIL_SCALE_PCT", String.valueOf(railScalePct), true);
             Os.setenv("ZH_RAIL_ALPHA", railAlpha != null ? railAlpha : "medium", true);
+            Os.setenv("ZH_RAIL_ALPHA_PCT", String.valueOf(railAlphaPct), true);
             Os.setenv("ZH_RAIL_HAPTICS", railHaptics ? "1" : "0", true);
             Os.setenv("ZH_RAIL_FPS", railFps ? "1" : "0", true);
             Os.setenv("ZH_RAIL_GROUPS", railGroups ? "1" : "0", true);
             Os.setenv("ZH_RAIL_MASK", String.valueOf(railMask), true);
+            Os.setenv("ZH_TOUCH_BOX_DELAY_MS", String.valueOf(boxDelayMs), true);
+            Os.setenv("ZH_TOUCH_PAN_PCT", String.valueOf(panPct), true);
+            Os.setenv("ZH_TOUCH_ZOOM_PCT", String.valueOf(zoomPct), true);
         } catch (ErrnoException e) {
             Log.e(TAG, "cannot set the game's environment", e);
         }
