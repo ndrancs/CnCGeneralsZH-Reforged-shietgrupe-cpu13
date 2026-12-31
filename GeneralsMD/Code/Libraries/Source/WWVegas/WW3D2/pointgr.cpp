@@ -934,6 +934,12 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	// sorting them against the billboards clips one against the other and costs the sort as well.
 	const bool sort = Billboard &&
 										(Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) &&
+#ifdef __ANDROID__
+										// Additive blending is commutative (A + B == B + A): skipping Z-sort on Android
+										// routes fire/muzzle/spark/explosion particles through the point-group batcher and
+										// avoids fragmenting sorted alpha smoke runs.
+										(Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ONE) &&
+#endif
 										(Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) &&
 										(WW3D::Is_Sorting_Enabled());
 
@@ -1038,6 +1044,9 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 bool PointGroupClass::Would_Sort_Billboards(const ShaderClass &shader)
 {
 	return (shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) &&
+#ifdef __ANDROID__
+				 (shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ONE) &&
+#endif
 				 (shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) &&
 				 (WW3D::Is_Sorting_Enabled());
 }

@@ -43,6 +43,10 @@
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/Module/W3DLaserDraw.h"
+#ifdef __ANDROID__
+#include <cstring>
+#include <vector>
+#endif
 #include "WW3D2/camera.h"
 #include "WW3D2/ww3d.h"
 #include "W3DDevice/GameClient/W3DSmoothMotion.h"
@@ -2931,6 +2935,33 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	}
 	drawGroundFields();
 
+#ifdef __ANDROID__
+	struct AndroidPointBatch
+	{
+		TextureClass *texture;
+		ParticleSystemInfo::ParticleShaderType shaderType;
+		UnsignedInt flipbookLog2;
+		Bool billboard;
+		std::vector<Vector3> pos;
+		std::vector<Vector4> rgba;
+		std::vector<Real> size;
+		std::vector<uint8> angle;
+		std::vector<uint8> frame;
+	};
+	static std::vector<AndroidPointBatch> s_androidPointBatches;
+	size_t activePointBatches = 0;
+	for (size_t b = 0; b < s_androidPointBatches.size(); ++b)
+	{
+		AndroidPointBatch &batch = s_androidPointBatches[b];
+		REF_PTR_RELEASE(batch.texture);
+		batch.pos.clear();
+		batch.rgba.clear();
+		batch.size.clear();
+		batch.angle.clear();
+		batch.frame.clear();
+	}
+#endif
+
 	size_t nextFill = 0;
 	for (size_t v = 0; v < m_frameView.size(); ++v)
 	{
@@ -3130,6 +3161,77 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 			if ( m_pointGroup ) // this catches the particle and volumeparticle cases
 			{
+#ifdef __ANDROID__
+				if( sys->getVolumeParticleDepth() <= 1 )
+				{
+					const ParticleSystemInfo::ParticleShaderType sType = sys->getShaderType();
+					const Bool isBillboard = sys->shouldBillboard();
+					AndroidPointBatch *target = NULL;
+					for( size_t b = 0; b < activePointBatches; ++b )
+					{
+						AndroidPointBatch &cand = s_androidPointBatches[b];
+						if( cand.texture == texture && cand.shaderType == sType
+							&& cand.flipbookLog2 == flipbookLog2 && cand.billboard == isBillboard )
+						{
+							target = &cand;
+							break;
+						}
+					}
+					if( target == NULL )
+					{
+						if( activePointBatches < s_androidPointBatches.size() )
+						{
+							target = &s_androidPointBatches[activePointBatches++];
+						}
+						else
+						{
+							s_androidPointBatches.emplace_back();
+							target = &s_androidPointBatches.back();
+							target->texture = NULL;
+							++activePointBatches;
+						}
+						target->texture = texture;
+						if( target->texture != NULL )
+							target->texture->Add_Ref();
+						target->shaderType = sType;
+						target->flipbookLog2 = flipbookLog2;
+						target->billboard = isBillboard;
+					}
+					target->pos.insert( target->pos.end(), posArray, posArray + count );
+					target->rgba.insert( target->rgba.end(), RGBAArray, RGBAArray + count );
+					target->size.insert( target->size.end(), sizeArray, sizeArray + count );
+					target->angle.insert( target->angle.end(), angleArray, angleArray + count );
+					if( flipbookLog2 )
+						target->frame.insert( target->frame.end(), frameArray, frameArray + count );
+				}
+				else
+				{
+					m_pointGroup->Set_Texture( texture );
+					m_pointGroup->Set_Flag( PointGroupClass::TRANSFORM, true );
+					switch( sys->getShaderType() )
+					{
+						case ParticleSystemInfo::ADDITIVE:
+							m_pointGroup->Set_Shader( ShaderClass::_PresetAdditiveSpriteShader );
+							break;
+						case ParticleSystemInfo::ALPHA:
+							m_pointGroup->Set_Shader( ShaderClass::_PresetAlphaSpriteShader );
+							break;
+						case ParticleSystemInfo::ALPHA_TEST:
+							m_pointGroup->Set_Shader( ShaderClass::_PresetATestSpriteShader );
+							break;
+						case ParticleSystemInfo::MULTIPLY:
+							m_pointGroup->Set_Shader( ShaderClass::_PresetMultiplicativeSpriteShader );
+							break;
+					}
+					m_pointGroup->Set_Point_Mode( PointGroupClass::QUADS );
+					m_pointGroup->Set_Arrays( m_posBuffer, m_RGBABuffer, NULL, m_sizeBuffer, m_angleBuffer,
+						flipbookLog2 ? m_frameBuffer : NULL, count );
+					m_pointGroup->Set_Frame_Row_Column_Count_Log2( (unsigned char)flipbookLog2 );
+					m_pointGroup->Set_Billboard(sys->shouldBillboard());
+					m_pointGroup->Set_Point_Frame( 0 );
+					m_pointGroup->RenderVolumeParticle( rinfo, sys->getVolumeParticleDepth() );
+				}
+#else
 				// render all the systems' particles
 				m_pointGroup->Set_Texture( texture );
 				m_pointGroup->Set_Flag( PointGroupClass::TRANSFORM, true );	// transform to screen space
@@ -3166,7 +3268,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 				}
 				else
 					m_pointGroup->Render( rinfo );
-		
+#endif
 			}
 		}
 
@@ -3194,6 +3296,58 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 
 	}// next system
+
+#ifdef __ANDROID__
+	if( m_pointGroup != NULL )
+	{
+		for( size_t b = 0; b < activePointBatches; ++b )
+		{
+			AndroidPointBatch &batch = s_androidPointBatches[b];
+			const size_t total = batch.pos.size();
+			if( total == 0 )
+			{
+				REF_PTR_RELEASE(batch.texture);
+				continue;
+			}
+			m_pointGroup->Set_Texture( batch.texture );
+			m_pointGroup->Set_Flag( PointGroupClass::TRANSFORM, true );
+			switch( batch.shaderType )
+			{
+				case ParticleSystemInfo::ADDITIVE:
+					m_pointGroup->Set_Shader( ShaderClass::_PresetAdditiveSpriteShader );
+					break;
+				case ParticleSystemInfo::ALPHA:
+					m_pointGroup->Set_Shader( ShaderClass::_PresetAlphaSpriteShader );
+					break;
+				case ParticleSystemInfo::ALPHA_TEST:
+					m_pointGroup->Set_Shader( ShaderClass::_PresetATestSpriteShader );
+					break;
+				case ParticleSystemInfo::MULTIPLY:
+					m_pointGroup->Set_Shader( ShaderClass::_PresetMultiplicativeSpriteShader );
+					break;
+			}
+			m_pointGroup->Set_Point_Mode( PointGroupClass::QUADS );
+			m_pointGroup->Set_Frame_Row_Column_Count_Log2( (unsigned char)batch.flipbookLog2 );
+			m_pointGroup->Set_Billboard( batch.billboard );
+			m_pointGroup->Set_Point_Frame( 0 );
+
+			for( size_t offset = 0; offset < total; offset += MAX_POINTS_PER_GROUP )
+			{
+				const size_t chunk = ( total - offset > MAX_POINTS_PER_GROUP ) ? (size_t)MAX_POINTS_PER_GROUP : ( total - offset );
+				std::memcpy( m_posBuffer->Get_Array(), batch.pos.data() + offset, chunk * sizeof(Vector3) );
+				std::memcpy( m_RGBABuffer->Get_Array(), batch.rgba.data() + offset, chunk * sizeof(Vector4) );
+				std::memcpy( m_sizeBuffer->Get_Array(), batch.size.data() + offset, chunk * sizeof(Real) );
+				std::memcpy( m_angleBuffer->Get_Array(), batch.angle.data() + offset, chunk * sizeof(uint8) );
+				if( batch.flipbookLog2 )
+					std::memcpy( m_frameBuffer->Get_Array(), batch.frame.data() + offset, chunk * sizeof(uint8) );
+				m_pointGroup->Set_Arrays( m_posBuffer, m_RGBABuffer, NULL, m_sizeBuffer, m_angleBuffer,
+					batch.flipbookLog2 ? m_frameBuffer : NULL, (Int)chunk );
+				m_pointGroup->Render( rinfo );
+			}
+			REF_PTR_RELEASE(batch.texture);
+		}
+	}
+#endif
 
 		/// @todo lorenzen sez: this should be debug only:
 	TheParticleSystemManager->setOnScreenParticleCount(m_onScreenParticleCount);
