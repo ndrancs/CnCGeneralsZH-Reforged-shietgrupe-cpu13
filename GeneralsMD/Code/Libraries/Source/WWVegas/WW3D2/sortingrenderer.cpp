@@ -54,6 +54,8 @@
 #include "statistics.h"
 #include <wwprofile.h>
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include "Lib/Clock.h"		// Clock_Ticks: QueryPerformanceCounter on Windows, a monotonic clock elsewhere
 #include "dx11runtime.h"
 
@@ -1129,6 +1131,20 @@ void SortingRendererClass::Flush_Sorting_Pool()
 
 	TempIndexStruct* tis=Get_Temp_Index_Array(overlapping_entry_count);
 
+#ifdef __ANDROID__
+	static float s_smokeSortQuant = -1.0f;
+	if (s_smokeSortQuant < 0.0f) {
+		const char* env = std::getenv("ZH_ANDROID_SMOKE_SORT_QUANT");
+		if (env && env[0] != '\0') {
+			char* endPtr = NULL;
+			const float parsed = std::strtof(env, &endPtr);
+			s_smokeSortQuant = (endPtr != env && parsed > 0.0f) ? parsed : 0.0f;
+		} else {
+			s_smokeSortQuant = 24.0f;
+		}
+	}
+#endif
+
 	// Every entry's depth, with its indices kept relative to its own node's first vertex.  Each node
 	// writes only its own entries, so once the offsets are known the nodes fill them in parallel.
 	struct NodeDepthJob {
@@ -1159,6 +1175,11 @@ void SortingRendererClass::Flush_Sorting_Pool()
 												mtx[1][2]*(v[0].y + v[1].y + v[2].y + v[3].y) +
 												mtx[2][2]*(v[0].z + v[1].z + v[2].z + v[3].z))*0.25f + mtx[3][2];
 				}
+#ifdef __ANDROID__
+				if (s_smokeSortQuant > 0.0f) {
+					tis_ptr->z = std::floor(tis_ptr->z / s_smokeSortQuant) * s_smokeSortQuant;
+				}
+#endif
 				DEBUG_ASSERTCRASH((! _isnan(tis_ptr->z) && _finite(tis_ptr->z)), ("Quad has invalid center"));
 			}
 			return;
