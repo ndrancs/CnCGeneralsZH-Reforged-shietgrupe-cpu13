@@ -57,7 +57,7 @@ bool SdlGpuFrame::Read_Depth(SDL_GPUTexture *texture, unsigned width, unsigned h
     std::vector<float> &depth)
 {
     depth.clear();
-    if (!DepthSampleable || !texture || !width || !height || !Flush() || !Create_Scene_Depth_Pipeline()) return false;
+    if (!DepthSampleable || !texture || !width || !height || !Flush("sun_shadow_depth") || !Create_Scene_Depth_Pipeline()) return false;
     SDL_GPUTextureCreateInfo info = {};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;

@@ -348,7 +348,7 @@ bool SdlPostOcclusion::Release(SdlGpuFrame &frame)
 {
     Impl &s = *State;
     if (!s.Owner) return true;
-    if (s.Owner != &frame || (frame.Has_Pending_Work() && !frame.Flush())) return s.fail("AO release requires its owner and a submitted batch");
+    if (s.Owner != &frame || (frame.Has_Pending_Work() && !frame.Flush("post_occlusion"))) return s.fail("AO release requires its owner and a submitted batch");
     s.dispose(s.Targets, false);
     if (s.White) SDL_ReleaseGPUTexture(s.Device, s.White);
     if (s.Sampler) SDL_ReleaseGPUSampler(s.Device, s.Sampler);

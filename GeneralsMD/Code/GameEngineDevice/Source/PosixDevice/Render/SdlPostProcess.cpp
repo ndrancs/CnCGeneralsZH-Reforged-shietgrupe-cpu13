@@ -426,7 +426,7 @@ bool SdlPostProcess::Release(SdlGpuFrame &frame)
     Impl &s = *State;
     if (!s.Owner) return true;
     if (s.Owner != &frame) return s.fail("Release called with the wrong frame owner");
-    if (frame.Has_Pending_Work() && !frame.Flush()) return s.fail("cannot release resources while queued post draws remain unsubmitted");
+    if (frame.Has_Pending_Work() && !frame.Flush("post_process")) return s.fail("cannot release resources while queued post draws remain unsubmitted");
     if (!s.Occlusion.Release(frame)) return s.fail(s.Occlusion.Error());
     s.dispose_images(s.Targets, false);
     for (Impl::Program &program : s.Programs) {

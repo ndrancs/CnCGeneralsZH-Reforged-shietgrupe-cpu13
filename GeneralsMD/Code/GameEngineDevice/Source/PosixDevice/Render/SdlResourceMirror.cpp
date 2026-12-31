@@ -242,7 +242,7 @@ void SdlResourceMirrors::Prepare_Update(Copy & copy)
 {
 	if (copy.UsedBatch == Frame->Batch()) {
 		++StaleFlushes;
-		Frame->Flush();
+		Frame->Flush("resource_update");
 	}
 }
 
@@ -500,7 +500,7 @@ bool SdlResourceMirrors::Native_Texture_View(IDirect3DBaseTexture9 *base,
 	if (!table || !base || base->GetType() != D3DRTYPE_TEXTURE) {
 		error = "native particle source is not a live 2D texture"; return false;
 	}
-	if (table->Frame->Has_Pending_Work() && !table->Frame->Flush()) {
+	if (table->Frame->Has_Pending_Work() && !table->Frame->Flush("native_texture_reader")) {
 		error = "native particle texture readers could not be submitted"; return false;
 	}
 	SDL_GPUTexture *texture = table->Texture(base, error);
