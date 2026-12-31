@@ -552,6 +552,7 @@ private:
 	// next frame's, and stays sorted by itself because modules run in key order; those who slept until
 	// that frame are merged in as it begins.  An entry that left early keeps its key and has a NULL module.
 	std::vector<SleepyEntry> m_awakeRuns[2];
+	std::vector<SleepyEntry> m_awakeMergeScratch;
 	Int m_awakeRunning;
 	size_t m_awakeCursor;
 	

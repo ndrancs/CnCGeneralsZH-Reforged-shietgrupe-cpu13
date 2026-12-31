@@ -794,6 +794,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
     // ---------------------------------------------------------------------------------- settings & hud
 
+    static final String PREF_SHADER_CACHE = "pref_shader_cache";
+    static final String PREF_SHADOW_MODE = "pref_shadow_mode";
+    static final String PREF_CLOUD_SHADOWS = "pref_cloud_shadows";
+    static final String PREF_WRECK_LIMIT = "pref_wreck_limit";
     static final String PREF_RENDER_LINES = "pref_render_lines";
     static final String PREF_PRELOAD_MODE = "pref_preload_mode";
     static final String PREF_PARTICLE_CAP = "pref_particle_cap";
@@ -892,6 +896,26 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             prefs.edit().putInt(PREF_RENDER_LINES, RENDER_LINES_OPTS[(idx + 1) % RENDER_LINES_OPTS.length]).apply();
         }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
+        rows.addView(settingToggleRow("Shader Cache", "Reuse compiled shaders between launches",
+            () -> prefs.getBoolean(PREF_SHADER_CACHE, true), "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_SHADER_CACHE, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        final String[] shadowModes = { "Off", "Decals only", "Game settings" };
+        rows.addView(settingCycleRow("Shadows", "Decals reduce the cost of unit shadows", () ->
+            shadowModes[Math.max(0, Math.min(2, prefs.getInt(PREF_SHADOW_MODE, 2)))], () ->
+            prefs.edit().putInt(PREF_SHADOW_MODE, (prefs.getInt(PREF_SHADOW_MODE, 2) + 1) % 3).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(settingToggleRow("Cloud Shadows", "Allow moving cloud shadows from game settings",
+            () -> prefs.getBoolean(PREF_CLOUD_SHADOWS, true), "ALLOW", "OFF",
+            v -> prefs.edit().putBoolean(PREF_CLOUD_SHADOWS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        final int[] wreckLimits = { 0, 25, 50, 100, 150 };
+        rows.addView(settingCycleRow("Retained Wreck Limit", "Old visual wrecks clear away in Reforged graphics", () ->
+            String.valueOf(prefs.getInt(PREF_WRECK_LIMIT, 150)), () -> {
+            int current = prefs.getInt(PREF_WRECK_LIMIT, 150);
+            int next = 0;
+            for (int i = 0; i < wreckLimits.length; ++i)
+                if (wreckLimits[i] == current) next = (i + 1) % wreckLimits.length;
+            prefs.edit().putInt(PREF_WRECK_LIMIT, wreckLimits[next]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
         rows.addView(settingCycleRow("Match Preload Budget", "Active factions load first; rest stream on demand", () -> {
             int m = prefs.getInt(PREF_PRELOAD_MODE, 1);
             return PRELOAD_LABELS[Math.max(0, Math.min(PRELOAD_LABELS.length - 1, m))];
@@ -918,7 +942,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_HEALTHBAR_CULL, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingToggleRow("Adaptive Dynamic LOD", "Scales debris and particles down during heavy drops",
+        rows.addView(settingToggleRow("Adaptive Dynamic LOD", "Reduces particle detail during heavy drops",
             () -> prefs.getBoolean(PREF_DYNAMIC_LOD, true),
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_DYNAMIC_LOD, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
@@ -1071,6 +1095,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         foot.addView(spacer());
         addKey(foot, "RESET DEFAULTS", false, false, () -> {
             prefs.edit()
+                .remove(PREF_SHADER_CACHE)
+                .remove(PREF_SHADOW_MODE)
+                .remove(PREF_CLOUD_SHADOWS)
+                .remove(PREF_WRECK_LIMIT)
                 .remove(PREF_RENDER_LINES)
                 .remove(PREF_PRELOAD_MODE)
                 .remove(PREF_PARTICLE_CAP)
@@ -1175,6 +1203,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
     private void applyPreset(int renderLines, int fpsCap, String presentMode, String mipBias, int particleCap, int preloadMode) {
         prefs.edit()
+            .putBoolean(PREF_SHADER_CACHE, true)
+            .putInt(PREF_SHADOW_MODE, particleCap <= 400 ? 1 : 2)
+            .putBoolean(PREF_CLOUD_SHADOWS, particleCap > 400)
+            .putInt(PREF_WRECK_LIMIT, particleCap <= 400 ? 25 : 150)
             .putInt(PREF_RENDER_LINES, renderLines)
             .putInt(PREF_FPS_CAP, fpsCap)
             .putString(PREF_PRESENT_MODE, presentMode)

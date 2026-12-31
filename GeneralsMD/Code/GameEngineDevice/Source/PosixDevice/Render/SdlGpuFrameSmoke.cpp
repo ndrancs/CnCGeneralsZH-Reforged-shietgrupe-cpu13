@@ -116,13 +116,19 @@ bool SdlGpuFrame::Create_Sun_Smoke()
 bool SdlGpuFrame::Fill_Sun_Smoke(const float *sun, const float *casters, unsigned count)
 {
     SmokeCount = 0;
+#ifdef __ANDROID__
+    // SunShadow is disabled on Android (legacy shadows); skip the RGBA32F smoke map pass
+    // and its mid-frame Flush() overhead.
+    (void)sun; (void)casters; (void)count;
+    return true;
+#endif
     if (!casters || !count) return !SmokeFailed;
     if (!Create_Sun_Smoke()) return false;
     const unsigned splats = SunSmoke::Project(sun,casters,count,Smoke->Splats);
     if (!splats) return true;
     // All previously queued readers must be submitted before this overwrite. GPU submissions
     // run in order; cycling the upload and vertex buffer protects their in-flight versions.
-    if (!Flush()) return Fail_Sun_Smoke("queued reader submission failed");
+    if (!Flush("sun_smoke_reader")) return Fail_Sun_Smoke("queued reader submission failed");
     void *mapped = SDL_MapGPUTransferBuffer(GpuDevice,Smoke->Upload,true);
     if (!mapped) return Fail_Sun_Smoke(SDL_GetError());
     const Uint32 bytes = splats * SunSmoke::SplatFloats * sizeof(float);
@@ -160,7 +166,7 @@ SDL_GPUSampler *SdlGpuFrame::Sun_Smoke_Sampler() const { return Smoke ? Smoke->S
 bool SdlGpuFrame::Read_Sun_Smoke(std::vector<float> &moments)
 {
     moments.clear();
-    if (!Sun_Smoke_Texture() || !Flush()) return false;
+    if (!Sun_Smoke_Texture() || !Flush("sun_smoke_texture")) return false;
     SDL_GPUTransferBufferCreateInfo info = {};
     info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     info.size = SunSmoke::Texels * SunSmoke::Texels * 4 * sizeof(float);

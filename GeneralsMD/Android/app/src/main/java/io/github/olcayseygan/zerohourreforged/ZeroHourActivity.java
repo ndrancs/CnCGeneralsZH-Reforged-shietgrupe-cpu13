@@ -130,6 +130,16 @@ public class ZeroHourActivity extends SDLActivity {
         super.onDestroy();
     }
 
+    private String shaderCacheVersion() {
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.getLongVersionCode() + "-" + info.lastUpdateTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            // A fresh namespace is safe even if package metadata cannot be read.
+            return "temporary-" + System.currentTimeMillis();
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         running = true;
@@ -138,6 +148,13 @@ public class ZeroHourActivity extends SDLActivity {
             Os.setenv("HOME", data, true);
             Os.setenv("XDG_DATA_HOME", data, true);
             SharedPreferences prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+            File shaderCache = new File(getCacheDir(), "shaders-v1-" + shaderCacheVersion());
+            boolean cacheReady = shaderCache.isDirectory() || shaderCache.mkdirs();
+            Os.setenv("ZH_SHADER_CACHE_DIR", prefs.getBoolean(LauncherActivity.PREF_SHADER_CACHE, true) && cacheReady
+                ? shaderCache.getAbsolutePath() : "", true);
+            Os.setenv("ZH_ANDROID_SHADOW_MODE", String.valueOf(prefs.getInt(LauncherActivity.PREF_SHADOW_MODE, 2)), true);
+            Os.setenv("ZH_ANDROID_CLOUD_SHADOWS", prefs.getBoolean(LauncherActivity.PREF_CLOUD_SHADOWS, true) ? "1" : "0", true);
+            Os.setenv("ZH_ANDROID_WRECK_LIMIT", String.valueOf(prefs.getInt(LauncherActivity.PREF_WRECK_LIMIT, 150)), true);
             int renderLines = prefs.getInt(LauncherActivity.PREF_RENDER_LINES, 720);
             int preloadMode = prefs.getInt(LauncherActivity.PREF_PRELOAD_MODE, 1);
             int preloadMs = preloadMode == 0 ? 0 : preloadMode == 1 ? 6000 : preloadMode == 2 ? 12000 : 15000;

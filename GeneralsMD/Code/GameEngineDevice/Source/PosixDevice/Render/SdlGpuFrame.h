@@ -40,6 +40,7 @@
 #include "Platform/WaterCleanPrecompute.h"
 
 #include <stdint.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -187,7 +188,8 @@ public:
 		uint32_t stencil_value);
 
 	/// Runs what is recorded into the back buffer.  False when the GPU refused the work.
-	bool Flush();
+	bool Flush(const char *reason = "unspecified");
+	const std::map<std::string, unsigned int> & Flush_Reason_Counts() const { return FlushReasonCounts; }
 	bool Has_Pending_Work() const;
 	using OwnerReleaseHook = bool (*)(SdlGpuFrame *);
 	bool Register_Owner_Release_Hook(OwnerReleaseHook);
@@ -356,6 +358,7 @@ private:
 	std::vector<struct SDL_GPUFence *> FlushFences;
 	unsigned int FlushLimit;			///< the most allowed in flight (ZH_GPU_FLUSH_LIMIT; 0: no limit)
 	unsigned int FlushesTotal;
+	std::map<std::string, unsigned int> FlushReasonCounts;
 	unsigned int FlushInFlightMost;
 	unsigned int FlushWaits;
 	/// The most draws one batch records before the next draw flushes it.  A Direct3D 9 driver submits a full

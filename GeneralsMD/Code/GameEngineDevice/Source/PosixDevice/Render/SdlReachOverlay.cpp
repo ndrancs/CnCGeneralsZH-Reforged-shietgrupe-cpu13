@@ -29,7 +29,7 @@ struct State {
     std::vector<SdlNativeUniformBlock> Blocks;std::vector<SdlNativeDrawPacket> Packets;Statistics Metrics;
 };
 State state;
-bool readers() {return state.Frame && (!state.Frame->Has_Pending_Work() || (state.Owner.FlushReaders ? state.Owner.FlushReaders(state.Frame) : state.Frame->Flush()));}
+bool readers() {return state.Frame && (!state.Frame->Has_Pending_Work() || (state.Owner.FlushReaders ? state.Owner.FlushReaders(state.Frame) : state.Frame->Flush("reach_overlay")));}
 bool error(const char *) {return false;} // optional provider failure leaves the existing tiled path eligible
 bool finite(const float *values,size_t count) {for(size_t i=0;i<count;++i)if(!std::isfinite(values[i]))return false;return true;}
 bool nonsingular(const float matrix[16]) {

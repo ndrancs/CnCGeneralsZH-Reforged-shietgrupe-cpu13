@@ -40,7 +40,7 @@ bool same_device(const SdlGpuParticlesContext &context) {
         && context.DeviceGeneration==state.Generation;
 }
 bool submit_readers() {
-    return state.Frame && (!state.Frame->Has_Pending_Work() || (state.Flush ? state.Flush(state.Frame) : state.Frame->Flush()));
+    return state.Frame && (!state.Frame->Has_Pending_Work() || (state.Flush ? state.Flush(state.Frame) : state.Frame->Flush("gpu_particles")));
 }
 bool submit(SDL_GPUCommandBuffer *commands,SDL_GPUTransferBuffer *staging=nullptr) {
     const bool ok=SDL_SubmitGPUCommandBuffer(commands);
@@ -115,7 +115,7 @@ bool make_resources() {
     std::string error;std::vector<unsigned char> spirv;
     auto *owner=state.Frame;const auto flush=state.Flush;
     state.Storage.reset(new SdlGpuStorage(state.Device,[owner,flush] {
-        return !owner->Has_Pending_Work() || (flush ? flush(owner) : owner->Flush());
+        return !owner->Has_Pending_Work() || (flush ? flush(owner) : owner->Flush("gpu_particles"));
     },[owner](SDL_GPUBuffer *buffer) {owner->Release_After_Batch(nullptr,buffer);}));
     const auto read=SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ;
     if(!state.Storage->Create(state.Capacity*SpawnStride,read,state.Spawns,error)

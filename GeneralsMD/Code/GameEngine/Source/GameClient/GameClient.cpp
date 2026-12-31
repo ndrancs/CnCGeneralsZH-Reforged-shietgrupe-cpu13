@@ -1330,7 +1330,17 @@ void GameClient::update( void )
 		draw->setShroudForDraw( status, FALSE );
 	}
 	// ponytail: one a pass, which a pass a tick keeps up with; a loop if a bomb ever leaves more
-	if( wrecksLying > KeptWreck::MOST_HULKS )
+	Int wreckLimit = KeptWreck::MOST_HULKS;
+#ifdef __ANDROID__
+	if( const char *limit = std::getenv( "ZH_ANDROID_WRECK_LIMIT" ) )
+	{
+		char *end = NULL;
+		long value = std::strtol( limit, &end, 10 );
+		if( end != limit && *end == '\0' && value >= 0 && value <= KeptWreck::MOST_HULKS )
+			wreckLimit = (Int)value;
+	}
+#endif
+	if( wrecksLying > wreckLimit )
 		oldestWreck->takeWreck();
 	GameEngine_notePark( PARK_DRAWREADS, parkStart );
 
@@ -2008,14 +2018,14 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		for( std::set<AsciiString>::const_iterator it = exactSides.begin(); it != exactSides.end(); ++it )
 			baseSides.erase( *it );
 	}
-	auto preloads = [&activeSides]( const ThingTemplate *candidate )
+	auto preloads = [&activeSides, &baseSides]( const ThingTemplate *candidate )
 	{
 		if( candidate->isKindOf( KINDOF_PARACHUTE ) || candidate->isKindOf( KINDOF_PARACHUTABLE )
 			|| TheGlobalData->m_preloadEverything )
 			return true;
 		if( !candidate->isKindOf( KINDOF_PRELOAD ) )
 			return false;
-		if( candidate->isKindOf( KINDOF_SHRUBBERY ) || candidate->isKindOf( KINDOF_PROJECTILE )
+		if( candidate->isKindOf( KINDOF_SHRUBBERY )
 			|| candidate->isKindOf( KINDOF_PROP ) || candidate->isKindOf( KINDOF_INERT )
 			|| candidate->isKindOf( KINDOF_MINE )
 			|| ( candidate->isKindOf( KINDOF_IMMOBILE ) && !candidate->isKindOf( KINDOF_STRUCTURE ) ) )
@@ -2025,7 +2035,8 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		AsciiString ownerSide = candidate->getDefaultOwningSide();
 		ownerSide.toLower();
 		return ownerSide.isEmpty() || ownerSide == "civilian" || ownerSide == "observer"
-			|| activeSides.find( ownerSide ) != activeSides.end();
+			|| activeSides.find( ownerSide ) != activeSides.end()
+			|| ( candidate->isKindOf( KINDOF_PROJECTILE ) && baseSides.find( ownerSide ) != baseSides.end() );
 	};
 #else
 	auto preloads = []( const ThingTemplate *candidate )

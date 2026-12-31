@@ -384,7 +384,7 @@ bool SdlRenderer::render(const HazardCloud::Camera &camera, const Model &model, 
 	} restore{p.frame, target};
 	SDL_GPUTexture *depth = p.frame->Scene_Depth(target);
 	if (!target.Colour || !depth) { error = "shared-volume renderer needs readable scene depth"; return false; }
-	if (p.frame->Batch_Is_Full() && !p.frame->Flush()) { error = "could not submit scene"; return false; }
+	if (p.frame->Batch_Is_Full() && !p.frame->Flush("hazard_cloud_batch")) { error = "could not submit scene"; return false; }
 	if (!p.texture(p.low,(target.Width + 1) / 2,(target.Height + 1) / 2,VolumeFormat,true,error)) return false;
 	const Bounds bounds = model.slab(p.terrainValues);
 	const bool domainChanged = !p.boundsValid || std::memcmp(&bounds,&p.previousBounds,sizeof(bounds)) != 0;
@@ -447,7 +447,7 @@ bool SdlRenderer::render(const HazardCloud::Camera &camera, const Model &model, 
 		auto &snapshot = p.snapshots[p.pending];
 		// Uploads precede ALL draws in a batch. A slot about to become pending
 		// may still have old front users recorded earlier in this same batch.
-		if (snapshot.usedBatch == p.frame->Batch() && !p.frame->Flush()) {
+		if (snapshot.usedBatch == p.frame->Batch() && !p.frame->Flush("hazard_cloud_snapshot")) {
 			error = "could not submit prior shared-volume users"; return false;
 		}
 		if (!p.upload(snapshot.sources,sourceValues,DataWidth,4,error)
@@ -559,7 +559,7 @@ void SdlRenderer::shutdown()
 		impl.reset(new Impl);
 		return;
 	}
-	p.frame->Flush();
+	p.frame->Flush("hazard_cloud_end");
 	SDL_WaitForGPUIdle(p.gpu);
 	SdlHazardCloudEmbers::shutdown();
 	SdlTarget *targets[] = {&p.material,&p.low,&p.background};

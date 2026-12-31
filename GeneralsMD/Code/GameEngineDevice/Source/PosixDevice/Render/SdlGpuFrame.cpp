@@ -719,7 +719,7 @@ bool SdlGpuFrame::Prepare_Ocean(float time, unsigned resolution, bool clean)
 	if (OceanFailed && !Ocean && OceanFailedResolution == requested.resolution) return false;
 	if (!rebuild && OceanReady && time == OceanTime) return true;
 	// Submit older readers before replacing resources. Keep a working field on allocation failure.
-	if ((!Commands.empty() || !Uploads.empty()) && !Flush()) return false;
+	if ((!Commands.empty() || !Uploads.empty()) && !Flush("ocean_prepare")) return false;
 	OceanResources *previous = rebuild ? Ocean : NULL;
 	const bool previousReady = OceanReady;
 	const float previousTime = OceanTime;
@@ -987,16 +987,12 @@ bool SdlGpuFrame::Capture_Scene_Colour(const SdlTarget &source, SDL_GPUTexture *
 {
 	if (!source.Colour || !source.Width || !source.Height || !destination ||
 		destination == source.Colour || destination == source.Depth) return false;
-	if (Has_Pending_Work() && !Flush()) return false;
-	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
-	if (!commands) return false;
-	SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
-	if (!copy) { SDL_CancelGPUCommandBuffer(commands); return false; }
-	SDL_GPUTextureLocation from = {}, to = {};
-	from.texture = source.Colour; to.texture = destination;
-	SDL_CopyGPUTextureToTexture(copy, &from, &to, source.Width, source.Height, 1, false);
-	SDL_EndGPUCopyPass(copy);
-	return SerializeSubmits ? Submit(commands) : Submit_Flush(commands);
+	// Keep the snapshot in the recorded command order. Record_Passes closes the current scene pass at
+	// this blit, copies its completed colour, then resumes later draws; a separate submission here cost
+	// one command-buffer flush for every view containing a cloak model.
+	const int32_t rectangle[4] = { 0, 0, (int32_t)source.Width, (int32_t)source.Height };
+	Record_Blit(source.Colour, rectangle, destination, rectangle, false);
+	return true;
 }
 
 bool SdlGpuFrame::Resize(unsigned int width, unsigned int height, ResizeFailure *failure)
@@ -1007,7 +1003,7 @@ bool SdlGpuFrame::Resize(unsigned int width, unsigned int height, ResizeFailure 
 		return false;
 	}
 	// Submit before replacing anything: queued targets and mirror uploads still name the old resources.
-	if (!Flush()) {
+	if (!Flush("resize")) {
 		if (failure) *failure = RESIZE_FLUSH_FAILED;
 		return false;
 	}
@@ -1039,7 +1035,7 @@ void SdlGpuFrame::Clear_Back_Buffer(bool colour, bool depth, bool stencil, uint3
 }
 
 
-bool SdlGpuFrame::Flush()
+bool SdlGpuFrame::Flush(const char *reason)
 {
 	const Uint64 start = SDL_GetTicksNS();
 	SDL_GPUCommandBuffer * commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
@@ -1052,6 +1048,7 @@ bool SdlGpuFrame::Flush()
 	FlushMs += (double)(SDL_GetTicksNS() - start) / 1.0e6;
 	++Flushes;
 	++FlushesTotal;
+	++FlushReasonCounts[reason != NULL ? reason : "unspecified"];
 	return submitted && recorded;
 }
 
@@ -1505,7 +1502,7 @@ bool SdlGpuFrame::Upload_Back_Buffer(const std::vector<uint8_t> & bgra)
 
 bool SdlGpuFrame::Read_Back(SDL_GPUTexture * texture, unsigned int width, unsigned int height, std::vector<uint8_t> & bgra)
 {
-	if (!Flush()) {
+	if (!Flush("backbuffer_readback")) {
 		return false;
 	}
 	const Uint32 bytes = width * height * 4;
@@ -1554,7 +1551,7 @@ bool SdlGpuFrame::Capture_Scene_Depth(const SdlTarget &source, SDL_GPUTexture *d
 	if (!DepthSampleable || !source.Depth || !source.Width || !source.Height || !destination ||
 		destination == source.Depth || destination == source.Colour || !Create_Scene_Depth_Pipeline())
 		return false;
-	if (Has_Pending_Work() && !Flush()) return false;
+	if (Has_Pending_Work() && !Flush("scene_depth_capture")) return false;
 	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
 	if (!commands) return false;
 	if (!Resolve_Scene_Depth(commands, source.Depth, destination, source.Width, source.Height)) {
@@ -1599,7 +1596,7 @@ void SdlGpuFrame::Release_Owner_Hooks_For_Teardown()
 	const auto hooks = entry.Hooks;
 	const unsigned count = entry.Count;
 	entry.Count = 0; // consume before callbacks can unregister or reenter
-	if (Has_Pending_Work() && !Flush()) Discard_Pending_Work_For_Teardown();
+	if (Has_Pending_Work() && !Flush("owner_teardown")) Discard_Pending_Work_For_Teardown();
 	for (unsigned i = 0; i < count; ++i) {
 		if (hooks[i](this)) continue;
 		Discard_Pending_Work_For_Teardown();

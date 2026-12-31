@@ -2326,6 +2326,15 @@ Particle *ParticleSystem::createParticle( const ParticleInfo *info,
 		if ( getParticleCount() > 0 && priority == AREA_EFFECT && m_isGroundAligned && TheParticleSystemManager->getFieldParticleCount() > (UnsignedInt)TheGlobalData->m_maxFieldParticleCount )
 			return NULL;
 
+#ifdef __ANDROID__
+		// Crowded mobile battles can leave hundreds of low-priority, one-particle
+		// systems alive. Once the pool is crowded, stop feeding those tiny systems;
+		// this trims translucent submissions without throttling larger combat effects.
+		if (priority <= DUST_TRAIL && getParticleCount() <= 1 &&
+			TheParticleSystemManager->getParticleSystemCount() > 250)
+			return NULL;
+#endif
+
 		// ALWAYS_RENDER particles are exempt from all count limits, and are always created, regardless of LOD issues.
 		if (priority != ALWAYS_RENDER)
 		{
