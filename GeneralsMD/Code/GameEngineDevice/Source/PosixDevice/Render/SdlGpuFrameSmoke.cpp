@@ -116,6 +116,12 @@ bool SdlGpuFrame::Create_Sun_Smoke()
 bool SdlGpuFrame::Fill_Sun_Smoke(const float *sun, const float *casters, unsigned count)
 {
     SmokeCount = 0;
+#ifdef __ANDROID__
+    // SunShadow is disabled on Android (legacy shadows); skip the RGBA32F smoke map pass
+    // and its mid-frame Flush() overhead.
+    (void)sun; (void)casters; (void)count;
+    return true;
+#endif
     if (!casters || !count) return !SmokeFailed;
     if (!Create_Sun_Smoke()) return false;
     const unsigned splats = SunSmoke::Project(sun,casters,count,Smoke->Splats);
