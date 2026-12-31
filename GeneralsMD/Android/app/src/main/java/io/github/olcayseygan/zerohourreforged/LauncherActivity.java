@@ -801,25 +801,39 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     static final String PREF_HEALTHBAR_CULL = "pref_healthbar_cull";
     static final String PREF_DYNAMIC_LOD = "pref_dynamic_lod";
     static final String PREF_PRESENT_MODE = "pref_present_mode";
+    static final String PREF_FPS_CAP = "pref_fps_cap";
+    static final String PREF_MIP_BIAS = "pref_mip_bias";
     static final String PREF_RAIL_ENABLED = "pref_rail_enabled";
     static final String PREF_RAIL_SIDE = "pref_rail_side";
     static final String PREF_RAIL_COLS = "pref_rail_cols";
     static final String PREF_RAIL_SCALE = "pref_rail_scale";
+    static final String PREF_RAIL_ALPHA = "pref_rail_alpha";
+    static final String PREF_RAIL_HAPTICS = "pref_rail_haptics";
     static final String PREF_RAIL_FPS = "pref_rail_fps";
     static final String PREF_RAIL_GROUPS = "pref_rail_groups";
     static final String PREF_RAIL_MASK = "pref_rail_mask";
+    private static final String PREF_LAST_BENCH_NAME = "pref_last_bench_name";
+    private static final String PREF_LAST_BENCH_FRAMES = "pref_last_bench_frames";
+    private static final String PREF_LAST_BENCH_TS = "pref_last_bench_ts";
+    private static final int RAIL_ALL_MASK = 0x7FFF;
 
     private static final int[] RENDER_LINES_OPTS = { 540, 720, 810, 1080 };
     private static final int[] PARTICLE_CAP_OPTS = { 400, 800, 1200 };
     private static final String[] PRELOAD_LABELS = { "Instant (0s)", "Fast (6s Factions)", "Balanced (12s Factions)", "Full (15s All)" };
     private static final String[] PRESENT_MODE_OPTS = { "auto", "immediate", "vsync" };
     private static final String[] PRESENT_MODE_LABELS = { "Auto (Mailbox)", "Immediate (Max FPS)", "VSync (Cool)" };
+    private static final int[] FPS_CAP_OPTS = { 60, 90, 120, 0, 30 };
+    private static final String[] FPS_CAP_LABELS = { "60 FPS", "90 FPS", "120 FPS", "Unlocked", "30 FPS (Cool)" };
+    private static final String[] MIP_BIAS_OPTS = { "0.0", "0.5", "1.0" };
+    private static final String[] MIP_BIAS_LABELS = { "Sharp (0.0)", "Balanced (+0.5)", "Perf (+1.0)" };
     private static final String[] RAIL_SCALE_OPTS = { "small", "medium", "large" };
     private static final String[] RAIL_SCALE_LABELS = { "Small", "Medium", "Large" };
+    private static final String[] RAIL_ALPHA_OPTS = { "low", "medium", "high" };
+    private static final String[] RAIL_ALPHA_LABELS = { "Low", "Medium", "High" };
     private static final String[] RAIL_SHORTCUT_NAMES = {
         "BOX Select", "ATK Move", "FRC Fire", "STP Stop", "SCT Scatter",
         "WPT Waypoint", "WRK Worker", "TYP Type", "ALL Units", "HOM Base",
-        "V1 Mark 1", "V2 Mark 2", "5x Queue"
+        "V1 Mark 1", "V2 Mark 2", "5x Queue", "GRD Guard", "PAU Pause"
     };
 
     private String settingsSummary() {
@@ -851,8 +865,24 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         ((LinearLayout.LayoutParams) scroll.getLayoutParams()).topMargin = look.px(10);
 
+        // --- 1-Tap Performance Presets ---
+        rows.addView(look.caps(this, "1-TAP PERFORMANCE PRESETS", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+        LinearLayout presetRow1 = new LinearLayout(this);
+        presetRow1.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow1.addView(presetChip("BATTERY", "540p · 30 FPS · VSync", () -> applyPreset(540, 30, "vsync", "1.0", 400, 1)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        presetRow1.addView(new View(this), new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
+        presetRow1.addView(presetChip("BALANCED", "720p · 60 FPS · Mailbox", () -> applyPreset(720, 60, "auto", "0.0", 800, 1)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        rows.addView(presetRow1, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        LinearLayout presetRow2 = new LinearLayout(this);
+        presetRow2.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow2.addView(presetChip("MAX FPS", "720p · 120 FPS · +0.5 Mip", () -> applyPreset(720, 120, "auto", "0.5", 400, 1)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        presetRow2.addView(new View(this), new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
+        presetRow2.addView(presetChip("ULTRA", "1080p · 60 FPS · Sharp", () -> applyPreset(1080, 60, "auto", "0.0", 1200, 2)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        rows.addView(presetRow2, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, Look.GAP));
+
         // --- Performance & Loading ---
-        rows.addView(look.caps(this, "PERFORMANCE & LOADING", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+        rows.addView(look.caps(this, "PERFORMANCE & LOADING", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
 
         rows.addView(settingCycleRow("Render Resolution", "Lower raises FPS on heavy battles", () -> prefs.getInt(PREF_RENDER_LINES, 720) + "p", () -> {
             int cur = prefs.getInt(PREF_RENDER_LINES, 720);
@@ -906,6 +936,32 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             prefs.edit().putString(PREF_PRESENT_MODE, PRESENT_MODE_OPTS[(idx + 1) % PRESENT_MODE_OPTS.length]).apply();
         }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
+        rows.addView(settingCycleRow("Frame Rate Cap", "Cap FPS for cooler thermals or unlock for max smoothness", () -> {
+            int c = prefs.getInt(PREF_FPS_CAP, 60);
+            for (int i = 0; i < FPS_CAP_OPTS.length; i++)
+                if (FPS_CAP_OPTS[i] == c) return FPS_CAP_LABELS[i];
+            return FPS_CAP_LABELS[0];
+        }, () -> {
+            int c = prefs.getInt(PREF_FPS_CAP, 60);
+            int idx = 0;
+            for (int i = 0; i < FPS_CAP_OPTS.length; i++)
+                if (FPS_CAP_OPTS[i] == c) idx = i;
+            prefs.edit().putInt(PREF_FPS_CAP, FPS_CAP_OPTS[(idx + 1) % FPS_CAP_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("3D Texture Mip Bias", "Higher saves Mali memory bandwidth; UI stays sharp", () -> {
+            String b = prefs.getString(PREF_MIP_BIAS, "0.0");
+            for (int i = 0; i < MIP_BIAS_OPTS.length; i++)
+                if (MIP_BIAS_OPTS[i].equals(b)) return MIP_BIAS_LABELS[i];
+            return MIP_BIAS_LABELS[0];
+        }, () -> {
+            String b = prefs.getString(PREF_MIP_BIAS, "0.0");
+            int idx = 0;
+            for (int i = 0; i < MIP_BIAS_OPTS.length; i++)
+                if (MIP_BIAS_OPTS[i].equals(b)) idx = i;
+            prefs.edit().putString(PREF_MIP_BIAS, MIP_BIAS_OPTS[(idx + 1) % MIP_BIAS_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
         // --- Floating HUD Shortcut Rail ---
         rows.addView(look.caps(this, "FLOATING HUD RAIL", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
 
@@ -941,6 +997,24 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             prefs.edit().putString(PREF_RAIL_SCALE, RAIL_SCALE_OPTS[(idx + 1) % RAIL_SCALE_OPTS.length]).apply();
         }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
+        rows.addView(settingCycleRow("Rail Opacity", "Adjust transparency over the battlefield", () -> {
+            String a = prefs.getString(PREF_RAIL_ALPHA, "medium");
+            for (int i = 0; i < RAIL_ALPHA_OPTS.length; i++)
+                if (RAIL_ALPHA_OPTS[i].equals(a)) return RAIL_ALPHA_LABELS[i];
+            return "Medium";
+        }, () -> {
+            String a = prefs.getString(PREF_RAIL_ALPHA, "medium");
+            int idx = 1;
+            for (int i = 0; i < RAIL_ALPHA_OPTS.length; i++)
+                if (RAIL_ALPHA_OPTS[i].equals(a)) idx = i;
+            prefs.edit().putString(PREF_RAIL_ALPHA, RAIL_ALPHA_OPTS[(idx + 1) % RAIL_ALPHA_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Rail Haptic Feedback", "Vibration tick on taps and longer pulse on save",
+            () -> prefs.getBoolean(PREF_RAIL_HAPTICS, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_RAIL_HAPTICS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
         rows.addView(settingToggleRow("FPS Badge", "Live frame rate counter in the top-left strip",
             () -> prefs.getBoolean(PREF_RAIL_FPS, true),
             "ON", "OFF",
@@ -968,6 +1042,24 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             rows.addView(pair, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, Look.GAP));
         }
 
+        // --- Stress-Test Benchmarks ---
+        rows.addView(look.caps(this, "STRESS-TEST BENCHMARKS", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+        String lastBench = readLastBenchmarkSummary();
+        if (lastBench != null) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(look.px(14), look.px(10), look.px(14), look.px(10));
+            card.setBackground(look.outline(Look.EDGE_LIT));
+            card.addView(look.caps(this, "LAST BENCHMARK RESULT", Look.SMALL, Look.EDGE_LIT), wrap());
+            TextView detail = look.text(this, lastBench, Look.SMALL, Look.WHITE, false);
+            detail.setSingleLine(false);
+            card.addView(detail, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+            rows.addView(card, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        }
+        rows.addView(benchmarkRow("MG Stress Test", "129 rapid-fire Humvees, Gattling tanks & infantry", () -> launchBenchmark("android_stress_mg", 900)), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(benchmarkRow("Armor Stress Test", "83 Overlords, Crusaders, Tomahawks & Infernos", () -> launchBenchmark("android_stress_armor", 900)), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(benchmarkRow("Crowd Stress Test", "169 mixed-army units clashing across waves", () -> launchBenchmark("android_stress_crowd", 1200)), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
         // --- GPU Driver note ---
         rows.addView(look.caps(this, "GPU DRIVER INFO", Look.SMALL, Look.MUTED), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
         TextView note = look.text(this, "Custom Turnip drivers are Adreno-only. ARM Mali / MediaTek uses the stock Vulkan driver with built-in engine fixes.", Look.SMALL, Look.MUTED, false);
@@ -986,10 +1078,14 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
                 .remove(PREF_HEALTHBAR_CULL)
                 .remove(PREF_DYNAMIC_LOD)
                 .remove(PREF_PRESENT_MODE)
+                .remove(PREF_FPS_CAP)
+                .remove(PREF_MIP_BIAS)
                 .remove(PREF_RAIL_ENABLED)
                 .remove(PREF_RAIL_SIDE)
                 .remove(PREF_RAIL_COLS)
                 .remove(PREF_RAIL_SCALE)
+                .remove(PREF_RAIL_ALPHA)
+                .remove(PREF_RAIL_HAPTICS)
                 .remove(PREF_RAIL_FPS)
                 .remove(PREF_RAIL_GROUPS)
                 .remove(PREF_RAIL_MASK)
@@ -1055,7 +1151,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
     private LinearLayout shortcutChip(final int bitIndex) {
         final int bit = 1 << bitIndex;
-        boolean on = (prefs.getInt(PREF_RAIL_MASK, 0x1FFF) & bit) != 0;
+        boolean on = (prefs.getInt(PREF_RAIL_MASK, RAIL_ALL_MASK) & bit) != 0;
         LinearLayout chip = new LinearLayout(this);
         chip.setGravity(Gravity.CENTER_VERTICAL);
         chip.setPadding(look.px(12), 0, look.px(12), 0);
@@ -1065,7 +1161,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         TextView state = look.caps(this, on ? "ON" : "OFF", Look.SMALL, on ? Look.ACTIVE : Look.MUTED);
         chip.addView(state, wrap());
         chip.setOnClickListener(v -> {
-            int mask = prefs.getInt(PREF_RAIL_MASK, 0x1FFF);
+            int mask = prefs.getInt(PREF_RAIL_MASK, RAIL_ALL_MASK);
             boolean nextOn = (mask & bit) == 0;
             mask = nextOn ? (mask | bit) : (mask & ~bit);
             prefs.edit().putInt(PREF_RAIL_MASK, mask).apply();
@@ -1075,6 +1171,148 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             state.setTextColor(nextOn ? Look.ACTIVE : Look.MUTED);
         });
         return chip;
+    }
+
+    private void applyPreset(int renderLines, int fpsCap, String presentMode, String mipBias, int particleCap, int preloadMode) {
+        prefs.edit()
+            .putInt(PREF_RENDER_LINES, renderLines)
+            .putInt(PREF_FPS_CAP, fpsCap)
+            .putString(PREF_PRESENT_MODE, presentMode)
+            .putString(PREF_MIP_BIAS, mipBias)
+            .putInt(PREF_PARTICLE_CAP, particleCap)
+            .putInt(PREF_PRELOAD_MODE, preloadMode)
+            .putBoolean(PREF_GPU_OCEAN, false)
+            .putBoolean(PREF_HEALTHBAR_CULL, true)
+            .putBoolean(PREF_DYNAMIC_LOD, true)
+            .apply();
+        showSettings();
+    }
+
+    private LinearLayout presetChip(String title, String subtitle, Runnable onPick) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.VERTICAL);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(look.px(10), look.px(6), look.px(10), look.px(6));
+        chip.setBackground(look.outline(Look.EDGE));
+        chip.addView(look.caps(this, title, Look.SMALL, Look.EDGE_LIT), wrap());
+        chip.addView(look.text(this, subtitle, Look.SMALL, Look.SOFT, false), wrap());
+        chip.setOnClickListener(v -> onPick.run());
+        return chip;
+    }
+
+    private String readLastBenchmarkSummary() {
+        if (prefs == null || root == null)
+            return null;
+        String name = prefs.getString(PREF_LAST_BENCH_NAME, null);
+        long ts = prefs.getLong(PREF_LAST_BENCH_TS, 0L);
+        int frames = prefs.getInt(PREF_LAST_BENCH_FRAMES, 900);
+        if (name == null || ts <= 0L)
+            return null;
+        File gpuStderr = new File(new File(new File(root, USER_DATA), "Logs"), "GpuStderr.txt");
+        if (!gpuStderr.isFile() || gpuStderr.lastModified() < ts - 2000L)
+            return null;
+        try {
+            String text = new String(java.nio.file.Files.readAllBytes(gpuStderr.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            int faults = 0;
+            int idx = 0;
+            while ((idx = text.indexOf("GROUP_ERROR_FATAL", idx)) >= 0) {
+                faults++;
+                idx += 17;
+            }
+            String mode = "unknown";
+            int presents = -1;
+            for (String line : text.split("\n")) {
+                int mIdx = line.indexOf("present mode=");
+                if (mIdx >= 0) {
+                    String rest = line.substring(mIdx + 13).trim();
+                    int sp = rest.indexOf(' ');
+                    mode = sp > 0 ? rest.substring(0, sp) : rest;
+                }
+                java.util.regex.Matcher pm = java.util.regex.Pattern.compile("PosixDevice9:\\s*\\d+\\s*draws recorded,\\s*(\\d+)\\s*presents").matcher(line);
+                if (pm.find()) {
+                    presents = Integer.parseInt(pm.group(1));
+                }
+            }
+            String fpsStr = presents > 0 ? String.format(Locale.US, "~%.1f est. FPS (%d presents)", presents / Math.max(1.0f, frames / 30.0f), presents) : "pending/incomplete";
+            return name + " · " + fpsStr + " · Mali faults: " + faults + " · mode: " + mode;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private LinearLayout benchmarkRow(String title, String subtitle, Runnable onRun) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(look.px(14), look.px(8), look.px(14), look.px(8));
+        r.setBackground(look.outline(Look.FRAME));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(look.text(this, title, Look.BODY, Look.WHITE, true), wrap());
+        TextView sub = look.text(this, subtitle, Look.SMALL, Look.MUTED, false);
+        sub.setSingleLine(false);
+        words.addView(sub, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 2));
+        r.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView badge = look.caps(this, "RUN", Look.SMALL, Look.ACTIVE);
+        badge.setPadding(look.px(14), look.px(6), look.px(14), look.px(6));
+        badge.setBackground(look.outline(Look.ACTIVE));
+        r.addView(badge, wrap());
+        r.setOnClickListener(v -> onRun.run());
+        return r;
+    }
+
+    private void launchBenchmark(String name, int maxFrames) {
+        File dir = new File(root, "Scenarios");
+        File file = new File(dir, name + ".txt");
+        if (!file.isFile()) {
+            dir.mkdirs();
+            String body;
+            if ("android_stress_armor".equals(name)) {
+                body = "30 spawn 0 AmericaTankCrusader 20 start0:0:250 45\n"
+                    + "30 spawn 0 AmericaVehicleTomahawk 10 start0:-200:250 45\n"
+                    + "30 spawn 1 ChinaTankOverlord 20 start1:0:250 55\n"
+                    + "30 spawn 1 ChinaVehicleInfernoCannon 10 start1:-200:250 45\n"
+                    + "50 attackmove 0 * start1\n50 attackmove 1 * start0\n"
+                    + "450 spawn 0 AmericaTankCrusader 15 start0:0:250 45\n"
+                    + "450 spawn 0 AmericaVehicleTomahawk 10 start0:-200:250 45\n"
+                    + "450 spawn 1 ChinaTankOverlord 15 start1:0:250 55\n"
+                    + "450 spawn 1 ChinaVehicleInfernoCannon 10 start1:-200:250 45\n"
+                    + "470 attackmove 0 * start1\n470 attackmove 1 * start0\n";
+            } else if ("android_stress_crowd".equals(name)) {
+                body = "30 spawn 0 AmericaTankCrusader 30 start0:0:300 40\n"
+                    + "30 spawn 0 AmericaInfantryRanger 30 start0:250:300 18\n"
+                    + "30 spawn 0 AmericaInfantryMissileDefender 20 start0:-250:300 18\n"
+                    + "30 spawn 1 ChinaTankBattleMaster 30 start1:0:300 40\n"
+                    + "30 spawn 1 ChinaInfantryRedguard 40 start1:250:300 18\n"
+                    + "30 spawn 1 ChinaInfantryTankHunter 20 start1:-250:300 18\n"
+                    + "60 attackmove 0 * start1\n60 attackmove 1 * start0\n"
+                    + "600 spawn 0 AmericaTankCrusader 25 start0:0:300 40\n"
+                    + "600 spawn 0 AmericaInfantryRanger 25 start0:250:300 18\n"
+                    + "600 spawn 1 ChinaTankBattleMaster 25 start1:0:300 40\n"
+                    + "600 spawn 1 ChinaInfantryRedguard 25 start1:250:300 18\n"
+                    + "630 attackmove 0 * start1\n630 attackmove 1 * start0\n";
+            } else {
+                body = "30 spawn 0 AmericaVehicleHumvee 20 start0:0:250 40\n"
+                    + "30 spawn 0 AmericaInfantryRanger 25 start0:200:250 18\n"
+                    + "30 spawn 1 ChinaTankGattling 20 start1:0:250 40\n"
+                    + "30 spawn 1 ChinaInfantryRedguard 25 start1:200:250 18\n"
+                    + "50 attackmove 0 * start1\n50 attackmove 1 * start0\n"
+                    + "450 spawn 0 AmericaVehicleHumvee 15 start0:0:250 40\n"
+                    + "450 spawn 0 AmericaInfantryRanger 20 start0:200:250 18\n"
+                    + "450 spawn 1 ChinaTankGattling 15 start1:0:250 40\n"
+                    + "450 spawn 1 ChinaInfantryRedguard 20 start1:200:250 18\n"
+                    + "470 attackmove 0 * start1\n470 attackmove 1 * start0\n";
+            }
+            try {
+                java.nio.file.Files.write(file.toPath(), body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+            }
+        }
+        prefs.edit()
+            .putString(PREF_LAST_BENCH_NAME, name)
+            .putInt(PREF_LAST_BENCH_FRAMES, maxFrames)
+            .putLong(PREF_LAST_BENCH_TS, System.currentTimeMillis())
+            .apply();
+        startGame("-quickstart -noshellmap -observer -noFPSLimit -randommap 42 2 small -autoskirmish 2 -takeover -side 0 FactionAmerica -side 1 FactionChina -seed 7 -maxframes " + maxFrames + " -scenario " + name);
     }
 
     // ---------------------------------------------------------------------------------- servers

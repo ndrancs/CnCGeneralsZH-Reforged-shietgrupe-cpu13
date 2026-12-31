@@ -26,6 +26,7 @@
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 //-------------------------------------------------------------------------------------------------
@@ -478,6 +479,19 @@ bool Sdl_Sampler_Description(const RenderUInt32 ss[14], void *create_info, std::
 		return false;
 	}
 	info.mip_lod_bias = float_of(ss[D3DSAMP_MIPMAPLODBIAS]);
+#ifdef __ANDROID__
+	static float s_androidMipBias = -1.0f;
+	if (s_androidMipBias < 0.0f) {
+		const char *env = getenv("ZH_ANDROID_MIP_BIAS");
+		float parsed = env ? strtof(env, NULL) : 0.0f;
+		if (parsed < 0.0f) parsed = 0.0f;
+		if (parsed > 2.0f) parsed = 2.0f;
+		s_androidMipBias = parsed;
+	}
+	// Apply only to mipmapped 3D textures so 2D HUD, fonts, and icons stay razor sharp.
+	if (mip != D3DTEXF_NONE && s_androidMipBias > 0.0f)
+		info.mip_lod_bias += s_androidMipBias;
+#endif
 	// D3DSAMP_MAXMIPLEVEL is the most detailed level the sampler may use.  With no mip filter the
 	// sampler reads that level and no other, and still magnifies or minifies by the LOD: SDL3 GPU's
 	// backends (Metal, Vulkan) choose between the two filters on the LOD after this clamp, so pinning

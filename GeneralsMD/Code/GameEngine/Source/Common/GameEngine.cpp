@@ -37,6 +37,7 @@
 #include <unistd.h>		// getpid, for the model-checksum cache's scratch file
 #endif
 #include "Lib/Clock.h"
+#include <cstdlib>
 #include <exception>
 #include <thread>		// the picture cap spins its last millisecond on std::this_thread::yield
 
@@ -4338,6 +4339,27 @@ static Int renderCapFramesPerSecond( Int logicFps )
 	if (TheGlobalData->m_noFrameRateCap || TheGlobalData->m_headless || TheGlobalData->m_turbo || s_passWasFast)
 		return 0;
 	Int fps = frameRateLimitForLevel( TheGlobalData->m_frameRateLimit );
+#ifdef __ANDROID__
+	static Int s_androidFpsCap = -2;
+	if (s_androidFpsCap == -2)
+	{
+		s_androidFpsCap = -1;
+		if (const char *env = std::getenv("ZH_ANDROID_FPS_CAP"))
+		{
+			char *endPtr = NULL;
+			const long parsed = std::strtol(env, &endPtr, 10);
+			if (endPtr != env)
+			{
+				if (parsed == 0)
+					s_androidFpsCap = 0;
+				else if (parsed >= 30 && parsed <= 240)
+					s_androidFpsCap = (Int)parsed;
+			}
+		}
+	}
+	if (s_androidFpsCap >= 0)
+		fps = s_androidFpsCap;
+#endif
 	if (fps == 0 && (!TheGameLogic->isInGame() || TheGameLogic->isInShellGame()))
 		fps = SHELL_FRAME_RATE_CAP;
 	if (fps > 0 && fps < logicFps)
