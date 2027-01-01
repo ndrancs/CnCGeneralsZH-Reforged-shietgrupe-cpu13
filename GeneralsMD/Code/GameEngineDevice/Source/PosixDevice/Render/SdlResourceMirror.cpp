@@ -137,25 +137,31 @@ bool Sdl_Convert_Level(const PosixImage & image, bool native, uint8_t * out)
 	// These two 16-bit formats are common in the game's terrain and prop textures.  The generic
 	// codec expands each pixel through floats; the integer bit replication below is the same
 	// UNORM-to-byte rounding, without the per-pixel codec call or float work.
-	if (image.format() == D3DFMT_R5G6B5 || image.format() == D3DFMT_A4R4G4B4) {
+	const D3DFORMAT packedFormat = image.format();
+	if (packedFormat == D3DFMT_R5G6B5 || packedFormat == D3DFMT_X1R5G5B5
+		|| packedFormat == D3DFMT_A1R5G5B5 || packedFormat == D3DFMT_A4R4G4B4
+		|| packedFormat == D3DFMT_X4R4G4B4) {
 		for (unsigned int y = 0; y < height; ++y) {
 			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
 			uint8_t * target = out + (size_t)y * width * 4;
 			for (unsigned int x = 0; x < width; ++x) {
 				const unsigned int packed = (unsigned int)row[x * 2] | ((unsigned int)row[x * 2 + 1] << 8);
-				if (image.format() == D3DFMT_R5G6B5) {
+				if (packedFormat == D3DFMT_R5G6B5 || packedFormat == D3DFMT_X1R5G5B5
+					|| packedFormat == D3DFMT_A1R5G5B5) {
+					const bool rgb565 = packedFormat == D3DFMT_R5G6B5;
 					const unsigned int b = packed & 31;
-					const unsigned int g = (packed >> 5) & 63;
-					const unsigned int r = (packed >> 11) & 31;
+					const unsigned int g = (packed >> (rgb565 ? 5 : 5)) & (rgb565 ? 63 : 31);
+					const unsigned int r = (packed >> (rgb565 ? 11 : 10)) & 31;
 					target[x * 4 + 0] = (uint8_t)((b * 255 + 15) / 31);
-					target[x * 4 + 1] = (uint8_t)((g * 255 + 31) / 63);
+					target[x * 4 + 1] = rgb565 ? (uint8_t)((g * 255 + 31) / 63) : (uint8_t)((g * 255 + 15) / 31);
 					target[x * 4 + 2] = (uint8_t)((r * 255 + 15) / 31);
-					target[x * 4 + 3] = 255;
+					target[x * 4 + 3] = packedFormat == D3DFMT_A1R5G5B5 ? ((packed & 0x8000) ? 255 : 0) : 255;
 				} else {
 					target[x * 4 + 0] = (uint8_t)((packed & 15) * 17);
 					target[x * 4 + 1] = (uint8_t)(((packed >> 4) & 15) * 17);
 					target[x * 4 + 2] = (uint8_t)(((packed >> 8) & 15) * 17);
-					target[x * 4 + 3] = (uint8_t)(((packed >> 12) & 15) * 17);
+					target[x * 4 + 3] = packedFormat == D3DFMT_A4R4G4B4
+						? (uint8_t)(((packed >> 12) & 15) * 17) : 255;
 				}
 			}
 		}
