@@ -86,6 +86,11 @@ public:
 	std::string Key_Of(const SDL_GPUShader *shader) const;
 	unsigned int Programs_Refused() const { return Refused; }
 	double Milliseconds_Compiling() const { return CompileMilliseconds; }
+#ifdef __ANDROID__
+	/// Loads a previously cached program (SPIR-V + slot bindings) from ZH_SHADER_CACHE_DIR into
+	/// VertexPrograms / PixelPrograms so startup pipeline pre-warming and subsequent draws hit immediately.
+	SDL_GPUShader *Load_Cached_Program(const std::string &key, bool vertex_stage);
+#endif
 
 private:
 	void Dump_Program(const std::string &key, bool vertex_stage, const std::string &hlsl);
