@@ -1614,6 +1614,8 @@ static void drawBar( GameWindow *window, WinInstanceData *instData )
 	const Bool touch = TouchUI_enabled();
 	Int slide;
 	const IRegion2D bar = homeBarGround( window, HOST_MODE_CLASSIC, s_barSince, pressClose, slide );
+	if (TheGameSpyInfo == NULL)
+		return;		// signed out with the bar open, and the hub is still fading out
 	drawBarFoot( bar );
 	Column rows;
 	rows.pane = window;
