@@ -1153,6 +1153,11 @@ void SortingRendererClass::Flush_Sorting_Pool()
 	TempIndexStruct* tis=Get_Temp_Index_Array(overlapping_entry_count);
 
 #ifdef __ANDROID__
+	static int s_androidSmokeBatch = -1;
+	if (s_androidSmokeBatch < 0) {
+		const char* env = std::getenv("ZH_ANDROID_SMOKE_BATCH");
+		s_androidSmokeBatch = (env && env[0] == '0' && env[1] == '\0') ? 0 : 1;
+	}
 	static float s_smokeSortQuant = -1.0f;
 	if (s_smokeSortQuant < 0.0f) {
 		const char* env = std::getenv("ZH_ANDROID_SMOKE_SORT_QUANT");
@@ -1199,7 +1204,7 @@ void SortingRendererClass::Flush_Sorting_Pool()
 												mtx[2][2]*(v[0].z + v[1].z + v[2].z + v[3].z))*0.25f + mtx[3][2];
 				}
 #ifdef __ANDROID__
-				if (s_smokeSortQuant > 0.0f) {
+				if (s_androidSmokeBatch == 0 && s_smokeSortQuant > 0.0f) {
 					const float bucket = std::floor(tis_ptr->z / s_smokeSortQuant) * s_smokeSortQuant;
 					const unsigned short stateClass = overlapping_node_state[node_id] & 0x7FFFu;
 					tis_ptr->z = bucket + (float)stateClass * (s_smokeSortQuant / 32768.0f);
@@ -1285,16 +1290,58 @@ void SortingRendererClass::Flush_Sorting_Pool()
 
 	const TempIndexStruct* sorted=Sort_By_Depth(tis,temp_sort_scratch_array,overlapping_entry_count);
 
-	// The runs, drawn from the radix sort's other buffer.
-	Reserve_Entry_Arrays(overlapping_entry_count);
-	EntryTileJob tile_job;
-	tile_job.entries=sorted;
-	tile_job.entry_count=overlapping_entry_count;
-	Run_Parallel((int)((overlapping_entry_count+ENTRIES_PER_COPY_CHUNK-1)/ENTRIES_PER_COPY_CHUNK),1,Find_Entry_Tiles,&tile_job);
-	_Group_Runs(entry_states,entry_tiles,overlapping_entry_count,entry_order);
 	TempIndexStruct* grouped=(sorted==temp_index_array) ? temp_sort_scratch_array : temp_index_array;
-	for (unsigned e=0;e<overlapping_entry_count;++e) {
-		grouped[e]=sorted[entry_order[e]];
+#ifdef __ANDROID__
+	bool canStateBatch = (s_androidSmokeBatch != 0);
+	if (canStateBatch) {
+		for (unsigned n = 0; n < overlapping_node_count; ++n) {
+			if ((overlapping_node_state[n] & SortingRendererClass::SORT_STATE_FIXED) != 0) {
+				canStateBatch = false;
+				break;
+			}
+		}
+	}
+	if (canStateBatch) {
+		// BAR-style O(N) state-class batching: groups every entry sharing identical
+		// (texture, shader, blend, material, lighting) state into one contiguous draw call
+		// while preserving exact back-to-front depth order inside each class.
+		static unsigned s_classCounts[MAX_OVERLAPPING_NODES];
+		static unsigned s_classOffsets[MAX_OVERLAPPING_NODES];
+		static unsigned short s_activeClasses[MAX_OVERLAPPING_NODES];
+		unsigned activeCount = 0;
+		for (unsigned e = 0; e < overlapping_entry_count; ++e) {
+			const unsigned short c = overlapping_node_class[sorted[e].idx];
+			if (s_classCounts[c] == 0) {
+				s_activeClasses[activeCount++] = c;
+			}
+			++s_classCounts[c];
+		}
+		unsigned cursor = 0;
+		for (unsigned k = 0; k < activeCount; ++k) {
+			const unsigned short c = s_activeClasses[k];
+			s_classOffsets[c] = cursor;
+			cursor += s_classCounts[c];
+		}
+		for (unsigned e = 0; e < overlapping_entry_count; ++e) {
+			const unsigned short c = overlapping_node_class[sorted[e].idx];
+			grouped[s_classOffsets[c]++] = sorted[e];
+		}
+		for (unsigned k = 0; k < activeCount; ++k) {
+			s_classCounts[s_activeClasses[k]] = 0;
+		}
+	} else
+#endif
+	{
+		// The runs, drawn from the radix sort's other buffer.
+		Reserve_Entry_Arrays(overlapping_entry_count);
+		EntryTileJob tile_job;
+		tile_job.entries=sorted;
+		tile_job.entry_count=overlapping_entry_count;
+		Run_Parallel((int)((overlapping_entry_count+ENTRIES_PER_COPY_CHUNK-1)/ENTRIES_PER_COPY_CHUNK),1,Find_Entry_Tiles,&tile_job);
+		_Group_Runs(entry_states,entry_tiles,overlapping_entry_count,entry_order);
+		for (unsigned e=0;e<overlapping_entry_count;++e) {
+			grouped[e]=sorted[entry_order[e]];
+		}
 	}
 
 	tSortEnd = Clock_Ticks();
