@@ -5131,6 +5131,13 @@ void W3DModelDraw::smoothMotionRestore()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool W3DModelDraw::hasActiveSmoothMotion() const
+{
+	return m_renderObject != NULL && m_smoothMotion.Model == m_renderObject
+		&& m_smoothMotion.Snap == SMOOTH_BLENDED && !m_smoothMotion.Still;
+}
+
+//-------------------------------------------------------------------------------------------------
 const ModelConditionInfo* W3DModelDraw::findBestInfo(const ModelConditionFlags& c) const
 {
 	return getW3DModelDrawModuleData()->findBestInfo(c);

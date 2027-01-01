@@ -776,12 +776,28 @@ static Bool standsForPlainUnit( const Drawable *draw )
 //-------------------------------------------------------------------------------------------------
 /// the drawable walk's work for a plain unit in sight, context the player drawn for; a fogged one's draw modules hear of it every pass
 //-------------------------------------------------------------------------------------------------
+#ifdef __ANDROID__
+struct PlainUnitUpdateContext
+{
+	Int localPlayerIndex;
+	Bool skipShroudQuery;
+};
+#endif
+
 static Bool updatePlainUnit( Drawable *draw, void *context )
 {
+#ifdef __ANDROID__
+	const PlainUnitUpdateContext *ctx = static_cast<const PlainUnitUpdateContext *>( context );
+	if( !standsForPlainUnit( draw ) || !draw->isUpdateItsOwn() || draw->getFullyObscuredByShroud() )
+		return FALSE;
+	if( !ctx->skipShroudQuery && shroudForDrawing( draw->getObject(), ctx->localPlayerIndex ) >= OBJECTSHROUD_FOGGED )
+		return FALSE;
+#else
 	const Int localPlayerIndex = *static_cast<const Int *>( context );
 	if( !standsForPlainUnit( draw ) || !draw->isUpdateItsOwn() || draw->getFullyObscuredByShroud()
 			|| shroudForDrawing( draw->getObject(), localPlayerIndex ) >= OBJECTSHROUD_FOGGED )
 		return FALSE;
+#endif
 	draw->updateDrawable();
 	return TRUE;
 }
@@ -1153,6 +1169,9 @@ void GameClient::update( void )
 	parkStart = Clock_Ticks();
 	const UnsignedInt curLogicFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	const Bool curInGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
+#ifdef __ANDROID__
+	const ObjectID curObjIdCounter = TheGameLogic ? TheGameLogic->getObjectIDCounter() : INVALID_ID;
+#endif
 	if (!freezeTime)
 	{
 		Int numNonLocalPlayers=0;
@@ -1206,12 +1225,29 @@ void GameClient::update( void )
 
 
 		// call the update for all client drawables
+#ifdef __ANDROID__
+		static UnsignedInt s_lastShroudFrame = 0xFFFFFFFFu;
+		static Int s_lastShroudPlayer = -1;
+		static ObjectID s_lastShroudObjId = INVALID_ID;
+		static Bool s_lastShroudInGame = FALSE;
+		const Bool skipShroudRefresh = curInGame && !freezeTime && curLogicFrame > 1
+			&& curLogicFrame == s_lastShroudFrame
+			&& localPlayerIndex == s_lastShroudPlayer
+			&& curObjIdCounter == s_lastShroudObjId
+			&& s_lastShroudInGame;
+		PlainUnitUpdateContext updateCtx = { localPlayerIndex, skipShroudRefresh };
+		const std::vector<DrawableID> &busyDrawables = walkDrawablesInJobs( WALK_OBJECTS, updatePlainUnit, &updateCtx );
+#else
 		const std::vector<DrawableID> &busyDrawables = walkDrawablesInJobs( WALK_OBJECTS, updatePlainUnit, &localPlayerIndex );
+#endif
 		for( size_t busy = 0; busy < busyDrawables.size(); ++busy )
 		{
 			Drawable *draw = findDrawableByID( busyDrawables[ busy ] );
 			if( draw == NULL )
 				continue;		// freed by an earlier one's update
+#ifdef __ANDROID__
+			if( !skipShroudRefresh )
+#endif
 #if defined(_DEBUG) || defined(_INTERNAL)
 			if (TheGlobalData->m_shroudOn)
 #else
@@ -1272,6 +1308,15 @@ void GameClient::update( void )
 			}
 			draw->updateDrawable();
 		}
+#ifdef __ANDROID__
+		if( !skipShroudRefresh )
+		{
+			s_lastShroudFrame = curLogicFrame;
+			s_lastShroudPlayer = localPlayerIndex;
+			s_lastShroudObjId = curObjIdCounter;
+			s_lastShroudInGame = curInGame;
+		}
+#endif
 	}
 	GameEngine_notePark( PARK_DRAWABLES, parkStart );
 
@@ -1285,12 +1330,12 @@ void GameClient::update( void )
 #ifdef __ANDROID__
 	static UnsignedInt s_lastDrawReadsFrame = 0xFFFFFFFFu;
 	static Int s_lastDrawReadsPlayer = -1;
-	static DrawableID s_lastDrawReadsNextId = (DrawableID)0;
+	static ObjectID s_lastDrawReadsObjId = INVALID_ID;
 	static Bool s_lastDrawReadsInGame = FALSE;
 	const Bool skipDrawReads = curInGame && !freezeTime && curLogicFrame > 1
 		&& curLogicFrame == s_lastDrawReadsFrame
 		&& localPlayerIndex == s_lastDrawReadsPlayer
-		&& m_nextDrawableID == s_lastDrawReadsNextId
+		&& curObjIdCounter == s_lastDrawReadsObjId
 		&& s_lastDrawReadsInGame;
 	if( !skipDrawReads )
 	{
@@ -1378,7 +1423,7 @@ void GameClient::update( void )
 #ifdef __ANDROID__
 		s_lastDrawReadsFrame = curLogicFrame;
 		s_lastDrawReadsPlayer = localPlayerIndex;
-		s_lastDrawReadsNextId = m_nextDrawableID;
+		s_lastDrawReadsObjId = curObjIdCounter;
 		s_lastDrawReadsInGame = curInGame;
 	}
 #endif
