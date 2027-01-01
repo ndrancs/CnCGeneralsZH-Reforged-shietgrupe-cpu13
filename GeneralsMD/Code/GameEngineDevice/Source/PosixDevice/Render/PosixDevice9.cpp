@@ -111,6 +111,9 @@ PosixDevice9::PosixDevice9(PosixDirect3D9 *adapter, RenderWindow window, const D
 	Gpu(NULL),
 	Programs(NULL),
 	Pipelines(NULL),
+#ifdef __ANDROID__
+	PipelinesWarmed(false),
+#endif
 	Samplers(NULL),
 	Mirrors(NULL),
 	DrawsRecorded(0),
@@ -236,13 +239,6 @@ RenderResult PosixDevice9::Create_Gpu_Frame(bool offscreen)
 	Programs = new SdlProgramCache(Gpu->Device());
 	Pipelines = new SdlPipelineCache(Gpu->Device());
 	Pipelines->Describe_Shader = [this](const SDL_GPUShader *shader) { return Programs->Key_Of(shader); };
-#ifdef __ANDROID__
-	if (Gpu->Width() >= Gpu->Height()) {
-		Pipelines->Warm_From_Cache([this](const std::string &key, bool vertex_stage) {
-			return Programs->Load_Cached_Program(key, vertex_stage);
-		});
-	}
-#endif
 	Samplers = new SdlSamplerCache(Gpu->Device());
 	Mirrors = new SdlResourceMirrors(Gpu);
 	return D3D_OK;
@@ -667,6 +663,14 @@ RenderResult PosixDevice9::BeginScene()
 	if (InScene) {
 		return D3DERR_INVALIDCALL;
 	}
+#ifdef __ANDROID__
+	if (!PipelinesWarmed && Pipelines != NULL && Programs != NULL) {
+		PipelinesWarmed = true;
+		Pipelines->Warm_From_Cache([this](const std::string &key, bool vertex_stage) {
+			return Programs->Load_Cached_Program(key, vertex_stage);
+		});
+	}
+#endif
 	InScene = true;
 	return D3D_OK;
 }

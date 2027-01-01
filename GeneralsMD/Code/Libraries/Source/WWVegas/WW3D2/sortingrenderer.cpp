@@ -437,6 +437,10 @@ static unsigned flush_profile_entries;
 static float flush_profile_sort_ms;
 static float flush_profile_copy_ms;
 static float flush_profile_draw_ms;
+#ifdef __ANDROID__
+static unsigned s_last_flush_nodes = 0;
+static unsigned s_last_flush_classes = 0;
+#endif
 
 static float flushProfileElapsedMS(long long from, long long to)
 {
@@ -463,6 +467,13 @@ void SortingRendererClass::Get_Flush_Profile(unsigned &entries, float &sort_ms, 
 	copy_ms = flush_profile_copy_ms;
 	draw_ms = flush_profile_draw_ms;
 }
+#ifdef __ANDROID__
+void SortingRendererClass::Get_Last_Flush_Stats(unsigned &nodes, unsigned &classes)
+{
+	nodes = s_last_flush_nodes;
+	classes = s_last_flush_classes;
+}
+#endif
 
 static SortingRendererClass::ParallelForFunc parallel_for_hook=NULL;
 
@@ -652,6 +663,9 @@ static void Classify_Nodes(unsigned node_count,unsigned short* states)
 {
 	const int textures=DX8Wrapper::Get_Current_Caps()->Get_Max_Textures_Per_Pass();
 	memset(class_table,0,sizeof(class_table));
+#ifdef __ANDROID__
+	unsigned unique_classes = 0;
+#endif
 	for (unsigned node=0;node<node_count;++node) {
 		const SortingNodeStruct* state=overlapping_nodes[node];
 		const unsigned hash=Run_State_Hash(state,textures);
@@ -663,11 +677,18 @@ static void Classify_Nodes(unsigned node_count,unsigned short* states)
 		if (class_table[slot]==0) {
 			class_table[slot]=(unsigned short)(node+1);
 			class_table_hash[slot]=hash;
+#ifdef __ANDROID__
+			++unique_classes;
+#endif
 		}
 		overlapping_node_class[node]=(unsigned short)(class_table[slot]-1);
 		states[node]=overlapping_node_class[node]
 			| (Run_Stays_In_Order(state,textures) ? (unsigned short)SortingRendererClass::SORT_STATE_FIXED : 0);
 	}
+#ifdef __ANDROID__
+	s_last_flush_nodes = node_count;
+	s_last_flush_classes = unique_classes;
+#endif
 }
 
 // ----------------------------------------------------------------------------
