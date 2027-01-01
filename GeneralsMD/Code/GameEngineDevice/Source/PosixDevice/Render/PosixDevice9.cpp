@@ -236,6 +236,11 @@ RenderResult PosixDevice9::Create_Gpu_Frame(bool offscreen)
 	Programs = new SdlProgramCache(Gpu->Device());
 	Pipelines = new SdlPipelineCache(Gpu->Device());
 	Pipelines->Describe_Shader = [this](const SDL_GPUShader *shader) { return Programs->Key_Of(shader); };
+#ifdef __ANDROID__
+	Pipelines->Warm_From_Cache([this](const std::string &key, bool vertex_stage) {
+		return Programs->Load_Cached_Program(key, vertex_stage);
+	});
+#endif
 	Samplers = new SdlSamplerCache(Gpu->Device());
 	Mirrors = new SdlResourceMirrors(Gpu);
 	return D3D_OK;

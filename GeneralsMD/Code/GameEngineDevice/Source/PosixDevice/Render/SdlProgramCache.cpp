@@ -75,6 +75,65 @@ SdlProgramCache::~SdlProgramCache()
 	}
 }
 
+static const uint32_t PROGRAM_CACHE_MAGIC = 0x3150485Au; // "ZHP1"
+
+#ifdef __ANDROID__
+static std::string program_cache_path(const std::string &key, bool vertex_stage)
+{
+	const char *folder = getenv("ZH_SHADER_CACHE_DIR");
+	if (folder == NULL || folder[0] == '\0' || key.empty() || key.size() > 1024) {
+		return std::string();
+	}
+	uint64_t hash = 14695981039346656037ull;
+	for (size_t i = 0; i < key.size(); ++i) {
+		hash = (hash ^ (unsigned char)key[i]) * 1099511628211ull;
+	}
+	char name[64];
+	snprintf(name, sizeof(name), "/prog-v1-%c-%016llx.bin", vertex_stage ? 'v' : 'p', (unsigned long long)hash);
+	return std::string(folder) + name;
+}
+
+static void save_program_cache(const SdlProgram &program, const std::vector<unsigned char> &spirv, bool vertex_stage)
+{
+	const std::string path = program_cache_path(program.Key, vertex_stage);
+	if (path.empty() || spirv.empty() || spirv.size() > 4u * 1024u * 1024u || program.SamplerSlots > 16u) {
+		return;
+	}
+	const std::string tmp = path + ".tmp";
+	FILE *file = fopen(tmp.c_str(), "wb");
+	if (file == NULL) {
+		return;
+	}
+	const uint32_t header[5] = {
+		PROGRAM_CACHE_MAGIC,
+		(uint32_t)program.Key.size(),
+		(uint32_t)program.SamplerSlots,
+		(uint32_t)program.UniformBuffers,
+		(uint32_t)spirv.size()
+	};
+	bool ok = fwrite(header, sizeof(header), 1, file) == 1
+		&& fwrite(program.Key.data(), 1, program.Key.size(), file) == program.Key.size();
+	for (unsigned int s = 0; ok && s < program.SamplerSlots; ++s) {
+		const int32_t v = (s < program.SlotTexture.size()) ? (int32_t)program.SlotTexture[s] : (int32_t)s;
+		ok = fwrite(&v, sizeof(v), 1, file) == 1;
+	}
+	for (unsigned int s = 0; ok && s < program.SamplerSlots; ++s) {
+		const int32_t v = (s < program.SlotSampler.size()) ? (int32_t)program.SlotSampler[s] : (int32_t)s;
+		ok = fwrite(&v, sizeof(v), 1, file) == 1;
+	}
+	if (ok) {
+		ok = fwrite(spirv.data(), 1, spirv.size(), file) == spirv.size();
+	}
+	fclose(file);
+	if (ok) {
+		rename(tmp.c_str(), path.c_str());
+	}
+	else {
+		remove(tmp.c_str());
+	}
+}
+#endif
+
 const SdlProgram &SdlProgramCache::Make(std::map<std::string, SdlProgram> &cache, const std::string &key, bool generated,
 	const std::string &hlsl, bool vertex_stage)
 {
@@ -84,12 +143,12 @@ const SdlProgram &SdlProgramCache::Make(std::map<std::string, SdlProgram> &cache
 	program.SamplerSlots = 0;
 	program.UniformBuffers = 0;
 	program.Uses = 1;
+	std::vector<unsigned char> spirv;
 	if (!generated) {
 		program.Refusal = "the generator refuses the description";
 	}
 	else {
 		const Uint64 start = SDL_GetTicksNS();
-		std::vector<unsigned char> spirv;
 		std::string log;
 		Dump_Program(key, vertex_stage, hlsl);
 		if (!SDL3_Compile_HLSL_To_SPIRV(hlsl, vertex_stage, spirv, log)) {
@@ -116,9 +175,80 @@ const SdlProgram &SdlProgramCache::Make(std::map<std::string, SdlProgram> &cache
 		return program;
 	}
 	Sdl_Read_Slot_Lines(hlsl, program.SamplerSlots, program.SlotTexture, program.SlotSampler);
+#ifdef __ANDROID__
+	save_program_cache(program, spirv, vertex_stage);
+#endif
 	++Built;
 	return program;
 }
+
+#ifdef __ANDROID__
+SDL_GPUShader *SdlProgramCache::Load_Cached_Program(const std::string &key, bool vertex_stage)
+{
+	std::map<std::string, SdlProgram> &cache = vertex_stage ? VertexPrograms : PixelPrograms;
+	std::map<std::string, SdlProgram>::iterator existing = cache.find(key);
+	if (existing != cache.end()) {
+		return existing->second.Shader;
+	}
+	const std::string path = program_cache_path(key, vertex_stage);
+	if (path.empty()) {
+		return NULL;
+	}
+	FILE *file = fopen(path.c_str(), "rb");
+	if (file == NULL) {
+		return NULL;
+	}
+	uint32_t header[5] = {};
+	if (fread(header, sizeof(header), 1, file) != 1
+		|| header[0] != PROGRAM_CACHE_MAGIC
+		|| header[1] != key.size()
+		|| header[2] > 16u
+		|| header[4] == 0u || header[4] > 4u * 1024u * 1024u) {
+		fclose(file);
+		return NULL;
+	}
+	std::string storedKey(header[1], '\0');
+	if (fread(&storedKey[0], 1, header[1], file) != header[1] || storedKey != key) {
+		fclose(file);
+		return NULL;
+	}
+	const unsigned int slots = header[2];
+	std::vector<int> slotTex(slots, 0);
+	std::vector<int> slotSamp(slots, 0);
+	for (unsigned int s = 0; s < slots; ++s) {
+		int32_t v = 0;
+		if (fread(&v, sizeof(v), 1, file) != 1) { fclose(file); return NULL; }
+		slotTex[s] = (int)v;
+	}
+	for (unsigned int s = 0; s < slots; ++s) {
+		int32_t v = 0;
+		if (fread(&v, sizeof(v), 1, file) != 1) { fclose(file); return NULL; }
+		slotSamp[s] = (int)v;
+	}
+	std::vector<unsigned char> spirv(header[4]);
+	if (fread(spirv.data(), 1, header[4], file) != header[4]) {
+		fclose(file);
+		return NULL;
+	}
+	fclose(file);
+
+	std::string log;
+	SDL_GPUShader *shader = SDL3_Create_Shader(Device, spirv, vertex_stage, log);
+	if (shader == NULL) {
+		return NULL;
+	}
+	SdlProgram &program = cache[key];
+	program.Shader = shader;
+	program.Key = key;
+	program.SamplerSlots = slots;
+	program.UniformBuffers = header[3];
+	program.SlotTexture = std::move(slotTex);
+	program.SlotSampler = std::move(slotSamp);
+	program.Uses = 0;
+	++Built;
+	return shader;
+}
+#endif
 
 // ZH_GPU_DUMP_PROGRAMS=<folder>: every program as the generator wrote it (N-v.hlsl, N-p.hlsl), with
 // programs.txt naming each N's key.  For reading what a backend refuses; off unless asked for.
