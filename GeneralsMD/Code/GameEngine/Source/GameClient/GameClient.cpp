@@ -1151,10 +1151,21 @@ void GameClient::update( void )
 	lastFrame = m_frame;
 
 	parkStart = Clock_Ticks();
+	const UnsignedInt curLogicFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const Bool curInGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
 	if (!freezeTime)
 	{
 		Int numNonLocalPlayers=0;
 		Int nonLocalPlayerIndices[MAX_PLAYER_COUNT];
+#ifdef __ANDROID__
+		static UnsignedInt s_lastGhostFrame = 0xFFFFFFFFu;
+		static Int s_lastGhostPlayer = -1;
+		static Bool s_lastGhostInGame = FALSE;
+		const Bool updateGhosts = !curInGame || !s_lastGhostInGame || curLogicFrame <= 1
+			|| curLogicFrame != s_lastGhostFrame || localPlayerIndex != s_lastGhostPlayer;
+#else
+		const Bool updateGhosts = TRUE;
+#endif
 
 #if defined(_DEBUG) || defined(_INTERNAL)
 		if (TheGlobalData->m_shroudOn)
@@ -1176,12 +1187,21 @@ void GameClient::update( void )
 						nonLocalPlayerIndices[numNonLocalPlayers++]=player->getPlayerIndex();
 				}
 				//update ghostObjects which don't have drawables or objects.
-				TheGhostObjectManager->updateOrphanedObjects(nonLocalPlayerIndices,numNonLocalPlayers);
+				if (updateGhosts)
+					TheGhostObjectManager->updateOrphanedObjects(nonLocalPlayerIndices,numNonLocalPlayers);
 			}
-			else
+			else if (updateGhosts)
 			{
 				TheGhostObjectManager->updateOrphanedObjects(NULL,0);
 			}
+#ifdef __ANDROID__
+			if (updateGhosts)
+			{
+				s_lastGhostFrame = curLogicFrame;
+				s_lastGhostPlayer = localPlayerIndex;
+				s_lastGhostInGame = curInGame;
+			}
+#endif
 		}
 
 
@@ -1262,6 +1282,19 @@ void GameClient::update( void )
 	// frozen time included, as the draw asked it.  The walk above has filled the cache for this player,
 	// so this reads it; the draw no longer calls into the partition beside a tick.
 	parkStart = Clock_Ticks();
+#ifdef __ANDROID__
+	static UnsignedInt s_lastDrawReadsFrame = 0xFFFFFFFFu;
+	static Int s_lastDrawReadsPlayer = -1;
+	static DrawableID s_lastDrawReadsNextId = (DrawableID)0;
+	static Bool s_lastDrawReadsInGame = FALSE;
+	const Bool skipDrawReads = curInGame && !freezeTime && curLogicFrame > 1
+		&& curLogicFrame == s_lastDrawReadsFrame
+		&& localPlayerIndex == s_lastDrawReadsPlayer
+		&& m_nextDrawableID == s_lastDrawReadsNextId
+		&& s_lastDrawReadsInGame;
+	if( !skipDrawReads )
+	{
+#endif
 	Int wrecksLying = 0;
 	Drawable *oldestWreck = NULL;		// the list has the newest first
 	const std::vector<DrawableID> &unreadDrawables = walkDrawablesInJobs( WALK_OBJECTS, readPlainUnit, &localPlayerIndex );
@@ -1342,6 +1375,13 @@ void GameClient::update( void )
 #endif
 	if( wrecksLying > wreckLimit )
 		oldestWreck->takeWreck();
+#ifdef __ANDROID__
+		s_lastDrawReadsFrame = curLogicFrame;
+		s_lastDrawReadsPlayer = localPlayerIndex;
+		s_lastDrawReadsNextId = m_nextDrawableID;
+		s_lastDrawReadsInGame = curInGame;
+	}
+#endif
 	GameEngine_notePark( PARK_DRAWREADS, parkStart );
 
 	CaptureLook_update();
@@ -2039,10 +2079,38 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 			|| ( candidate->isKindOf( KINDOF_PROJECTILE ) && baseSides.find( ownerSide ) != baseSides.end() );
 	};
 #else
-	auto preloads = []( const ThingTemplate *candidate )
+	// Upstream v6.1.1 (4bcfb9114): skip preloading unplayed base sides in plain matches.
+	std::set<AsciiString> absentSides;
+	if( TheGameLogic->isExtremeAI() )
 	{
-		return candidate->isKindOf( KINDOF_PRELOAD ) || candidate->isKindOf( KINDOF_PARACHUTE )
-			|| candidate->isKindOf( KINDOF_PARACHUTABLE ) || TheGlobalData->m_preloadEverything;
+		std::set<AsciiString> playedBases;
+		Bool hasBoss = FALSE;
+		for( Int p = 0; p < ThePlayerList->getPlayerCount(); ++p )
+		{
+			const Player *player = ThePlayerList->getNthPlayer( p );
+			if( !player->isPlayableSide() )
+				continue;
+			if( player->getSide().compareNoCase( "Boss" ) == 0 )
+			{
+				hasBoss = TRUE;
+				break;
+			}
+			playedBases.insert( player->getBaseSide() );
+		}
+		if( !hasBoss )
+		{
+			for( Int i = 0; i < ThePlayerTemplateStore->getPlayerTemplateCount(); ++i )
+			{
+				const PlayerTemplate *army = ThePlayerTemplateStore->getNthPlayerTemplate( i );
+				if( army->isPlayableSide() && playedBases.count( army->getBaseSide() ) == 0 )
+					absentSides.insert( army->getSide() );
+			}
+		}
+	}
+	auto preloads = [&absentSides]( const ThingTemplate *candidate )
+	{
+		return TheGlobalData->m_preloadEverything || candidate->isKindOf( KINDOF_PARACHUTE ) || candidate->isKindOf( KINDOF_PARACHUTABLE )
+			|| ( candidate->isKindOf( KINDOF_PRELOAD ) && absentSides.count( candidate->getDefaultOwningSide() ) == 0 );
 	};
 #endif
 

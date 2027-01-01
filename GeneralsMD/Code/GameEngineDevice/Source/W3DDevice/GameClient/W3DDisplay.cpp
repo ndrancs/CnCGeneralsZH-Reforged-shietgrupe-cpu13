@@ -2657,11 +2657,29 @@ static void takeReadsForRender( Bool renders )
 	for( View *view = TheDisplay->getFirstView(); view; view = TheDisplay->getNextView( view ) )
 		static_cast<W3DView *>( view )->recordPostDraw();
 	TheInGameUI->recordDraw();
+#ifdef __ANDROID__
+	static UnsignedInt s_lastPropShroudFrame = 0xFFFFFFFFu;
+	static Int s_lastPropShroudPlayer = -1;
+	const UnsignedInt curFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const Int curPlayer = (ThePlayerList && ThePlayerList->getLocalPlayer())
+		? ThePlayerList->getLocalPlayer()->getPlayerIndex() : -1;
+	if (curFrame <= 1 || curFrame != s_lastPropShroudFrame || curPlayer != s_lastPropShroudPlayer)
+	{
+		TheTerrainRenderObject->takeWaypointsForRender();
+		// never the load screen's: no tick runs beside it, and with the shroud off nothing wipes what it would
+		// read before the partition's first update
+		if( !TheGlobalData->m_loadScreenRender )
+			TheTerrainRenderObject->takePropShroudForRender();
+		s_lastPropShroudFrame = curFrame;
+		s_lastPropShroudPlayer = curPlayer;
+	}
+#else
 	TheTerrainRenderObject->takeWaypointsForRender();
 	// never the load screen's: no tick runs beside it, and with the shroud off nothing wipes what it would
 	// read before the partition's first update
 	if( !TheGlobalData->m_loadScreenRender )
 		TheTerrainRenderObject->takePropShroudForRender();
+#endif
 	TheTerrainRenderObject->stepTrees();	// before the particles: a falling tree's FX makes systems
 #if ZH_MODERN_WATER
 	if (TheWaterRenderObj) TheWaterRenderObj->takeReadsForRender();
