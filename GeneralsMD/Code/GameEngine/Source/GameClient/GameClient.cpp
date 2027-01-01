@@ -1162,6 +1162,9 @@ void GameClient::update( void )
 	Int localPlayerIndex = ThePlayerList ? TheObserverCamera.getShroudPlayerIndex() : 0;
 
 	// hack to let client spin fast in network games but still do effects at the same pace. -MDC
+#ifdef __ANDROID__
+	const Bool realFreeze = freezeTime;
+#endif
 	static UnsignedInt lastFrame = ~0;
 	freezeTime = freezeTime || (lastFrame == m_frame);
 	lastFrame = m_frame;
@@ -1332,7 +1335,7 @@ void GameClient::update( void )
 	static Int s_lastDrawReadsPlayer = -1;
 	static ObjectID s_lastDrawReadsObjId = INVALID_ID;
 	static Bool s_lastDrawReadsInGame = FALSE;
-	const Bool skipDrawReads = curInGame && !freezeTime && curLogicFrame > 1
+	const Bool skipDrawReads = curInGame && !realFreeze && curLogicFrame > 1
 		&& curLogicFrame == s_lastDrawReadsFrame
 		&& localPlayerIndex == s_lastDrawReadsPlayer
 		&& curObjIdCounter == s_lastDrawReadsObjId
