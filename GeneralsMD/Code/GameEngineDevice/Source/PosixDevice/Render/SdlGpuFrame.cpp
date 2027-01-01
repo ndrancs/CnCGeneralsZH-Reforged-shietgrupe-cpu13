@@ -1042,7 +1042,7 @@ bool SdlGpuFrame::Flush(const char *reason)
 	if (commands == NULL) {
 		return false;
 	}
-	const bool recorded = Record_Batch(commands);
+	const bool recorded = Record_Batch(commands, false);
 	const bool submitted = SerializeSubmits ? Submit(commands) : Submit_Flush(commands);
 	End_Batch();
 	FlushMs += (double)(SDL_GetTicksNS() - start) / 1.0e6;
@@ -1377,7 +1377,7 @@ bool SdlGpuFrame::Present(const uint16_t (*ramp)[256])
 		Finish_Ramp_Upload(false);
 		return false;
 	}
-	bool ok = Record_Batch(commands) && Copy_To_Front(commands);
+	bool ok = Record_Batch(commands, true) && Copy_To_Front(commands);
 	if (Window != NULL && !Hold_Window()) {
 		// Android's background: no surface, so nothing to acquire.  The frame still runs, a network match's
 		// logic with it.
@@ -1451,7 +1451,7 @@ bool SdlGpuFrame::Present_To(SDL_GPUTexture * target, unsigned int width, unsign
 		Finish_Ramp_Upload(false);
 		return false;
 	}
-	bool ok = Record_Batch(commands) && Copy_To_Front(commands);
+	bool ok = Record_Batch(commands, true) && Copy_To_Front(commands);
 	ok = Present_Into(commands, target, width, height, BACK_BUFFER_FORMAT, ramp) && ok;
 	const bool submitted = Submit(commands);
 	Finish_Ramp_Upload(submitted && ok);

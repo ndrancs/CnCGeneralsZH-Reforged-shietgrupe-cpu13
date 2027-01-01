@@ -1140,10 +1140,12 @@ void SortingRendererClass::Flush_Sorting_Pool()
 			const float parsed = std::strtof(env, &endPtr);
 			s_smokeSortQuant = (endPtr != env && parsed > 0.0f) ? parsed : 0.0f;
 		} else {
-			s_smokeSortQuant = 24.0f;
+			s_smokeSortQuant = 48.0f;
 		}
 	}
 #endif
+
+	Classify_Nodes(overlapping_node_count,overlapping_node_state);
 
 	// Every entry's depth, with its indices kept relative to its own node's first vertex.  Each node
 	// writes only its own entries, so once the offsets are known the nodes fill them in parallel.
@@ -1177,7 +1179,9 @@ void SortingRendererClass::Flush_Sorting_Pool()
 				}
 #ifdef __ANDROID__
 				if (s_smokeSortQuant > 0.0f) {
-					tis_ptr->z = std::floor(tis_ptr->z / s_smokeSortQuant) * s_smokeSortQuant;
+					const float bucket = std::floor(tis_ptr->z / s_smokeSortQuant) * s_smokeSortQuant;
+					const unsigned short stateClass = overlapping_node_state[node_id] & 0x7FFFu;
+					tis_ptr->z = bucket + (float)stateClass * (s_smokeSortQuant / 32768.0f);
 				}
 #endif
 				DEBUG_ASSERTCRASH((! _isnan(tis_ptr->z) && _finite(tis_ptr->z)), ("Quad has invalid center"));
@@ -1261,7 +1265,6 @@ void SortingRendererClass::Flush_Sorting_Pool()
 	const TempIndexStruct* sorted=Sort_By_Depth(tis,temp_sort_scratch_array,overlapping_entry_count);
 
 	// The runs, drawn from the radix sort's other buffer.
-	Classify_Nodes(overlapping_node_count,overlapping_node_state);
 	Reserve_Entry_Arrays(overlapping_entry_count);
 	EntryTileJob tile_job;
 	tile_job.entries=sorted;

@@ -4332,6 +4332,9 @@ void WaterRenderObjClass::renderWater(void)
 						drawTrapezoidWater(points); continue;
 					}
 #endif
+#ifdef __ANDROID__
+					drawTrapezoidWater(points);
+#else
 					if ( TheGlobalData->m_featherWater )
 					{
 						for (int r = 0; r < TheGlobalData->m_featherWater; ++r)
@@ -4343,6 +4346,7 @@ void WaterRenderObjClass::renderWater(void)
 
 					else
 						drawTrapezoidWater(points);
+#endif
 
 				}
 			}

@@ -380,10 +380,11 @@ private:
 	SdlGpuFrame();
 	bool Create_Targets(unsigned int width, unsigned int height);
 	void Release_Targets();
-	bool Record_Batch(struct SDL_GPUCommandBuffer * commands);
-	bool Record_Passes(struct SDL_GPUCommandBuffer * commands, SDL_GPUBuffer * stream);
+	bool Record_Batch(struct SDL_GPUCommandBuffer * commands, bool for_present = false);
+	bool Record_Passes(struct SDL_GPUCommandBuffer * commands, SDL_GPUBuffer * stream, bool for_present = false);
 	bool Begin_Pass(struct SDL_GPUCommandBuffer * commands, const SdlTarget & target, bool clear_colour, bool clear_depth,
-		bool clear_stencil, uint32_t argb, float z, uint32_t stencil_value, struct SDL_GPURenderPass ** pass);
+		bool clear_stencil, uint32_t argb, float z, uint32_t stencil_value, struct SDL_GPURenderPass ** pass,
+		bool store_depth = true);
 	SDL_GPUGraphicsPipeline * Clear_Pipeline(unsigned int which, const SdlTarget &destination);
 	void End_Batch();
 	bool Present_Into(struct SDL_GPUCommandBuffer * commands, SDL_GPUTexture * target, unsigned int width,
