@@ -3835,6 +3835,10 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 	}
 #endif
 
+#ifdef __ANDROID__
+	CameraClass *prevAndroidWaterCam = m_modernRenderCamera;
+	m_modernRenderCamera = &rinfo.Camera;
+#endif
 	switch(m_waterType)
 	{
 		case WATER_TYPE_0_TRANSLUCENT:
@@ -3999,6 +4003,9 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 
 		m_modernRenderCamera=NULL;
 	}
+#endif
+#ifdef __ANDROID__
+	m_modernRenderCamera = prevAndroidWaterCam;
 #endif
 
 	// the land past the map into the rim's colour, over any sea drawn on it
@@ -4332,6 +4339,9 @@ void WaterRenderObjClass::renderWater(void)
 						drawTrapezoidWater(points); continue;
 					}
 #endif
+#ifdef __ANDROID__
+					drawTrapezoidWater(points);
+#else
 					if ( TheGlobalData->m_featherWater )
 					{
 						for (int r = 0; r < TheGlobalData->m_featherWater; ++r)
@@ -4343,6 +4353,7 @@ void WaterRenderObjClass::renderWater(void)
 
 					else
 						drawTrapezoidWater(points);
+#endif
 
 				}
 			}
@@ -6052,6 +6063,23 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 {
 #if ZH_MODERN_WATER
 	if (m_useModernWater && m_trapezoidWaterPixelShader) { drawModernWaterPatch(points,FALSE); return; }
+#endif
+#ifdef __ANDROID__
+	if (m_modernRenderCamera) {
+		Vector3 boundsMin = points[0], boundsMax = points[0];
+		for (Int ci = 1; ci < 4; ++ci) {
+			boundsMin.X = min(boundsMin.X, points[ci].X);
+			boundsMin.Y = min(boundsMin.Y, points[ci].Y);
+			boundsMin.Z = min(boundsMin.Z, points[ci].Z);
+			boundsMax.X = max(boundsMax.X, points[ci].X);
+			boundsMax.Y = max(boundsMax.Y, points[ci].Y);
+			boundsMax.Z = max(boundsMax.Z, points[ci].Z);
+		}
+		boundsMin.Z -= 8.0f;
+		boundsMax.Z += 8.0f;
+		if (m_modernRenderCamera->Cull_Box(AABoxClass((boundsMin + boundsMax) * 0.5f, (boundsMax - boundsMin) * 0.5f)))
+			return;
+	}
 #endif
 	Vector3 origin(points[0]);
 	Vector3 uVec1(points[1]);

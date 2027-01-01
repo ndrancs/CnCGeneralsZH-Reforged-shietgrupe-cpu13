@@ -776,12 +776,28 @@ static Bool standsForPlainUnit( const Drawable *draw )
 //-------------------------------------------------------------------------------------------------
 /// the drawable walk's work for a plain unit in sight, context the player drawn for; a fogged one's draw modules hear of it every pass
 //-------------------------------------------------------------------------------------------------
+#ifdef __ANDROID__
+struct PlainUnitUpdateContext
+{
+	Int localPlayerIndex;
+	Bool skipShroudQuery;
+};
+#endif
+
 static Bool updatePlainUnit( Drawable *draw, void *context )
 {
+#ifdef __ANDROID__
+	const PlainUnitUpdateContext *ctx = static_cast<const PlainUnitUpdateContext *>( context );
+	if( !standsForPlainUnit( draw ) || !draw->isUpdateItsOwn() || draw->getFullyObscuredByShroud() )
+		return FALSE;
+	if( !ctx->skipShroudQuery && shroudForDrawing( draw->getObject(), ctx->localPlayerIndex ) >= OBJECTSHROUD_FOGGED )
+		return FALSE;
+#else
 	const Int localPlayerIndex = *static_cast<const Int *>( context );
 	if( !standsForPlainUnit( draw ) || !draw->isUpdateItsOwn() || draw->getFullyObscuredByShroud()
 			|| shroudForDrawing( draw->getObject(), localPlayerIndex ) >= OBJECTSHROUD_FOGGED )
 		return FALSE;
+#endif
 	draw->updateDrawable();
 	return TRUE;
 }
@@ -1146,15 +1162,32 @@ void GameClient::update( void )
 	Int localPlayerIndex = ThePlayerList ? TheObserverCamera.getShroudPlayerIndex() : 0;
 
 	// hack to let client spin fast in network games but still do effects at the same pace. -MDC
+#ifdef __ANDROID__
+	const Bool realFreeze = freezeTime;
+#endif
 	static UnsignedInt lastFrame = ~0;
 	freezeTime = freezeTime || (lastFrame == m_frame);
 	lastFrame = m_frame;
 
 	parkStart = Clock_Ticks();
+	const UnsignedInt curLogicFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const Bool curInGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
+#ifdef __ANDROID__
+	const ObjectID curObjIdCounter = TheGameLogic ? TheGameLogic->getObjectIDCounter() : INVALID_ID;
+#endif
 	if (!freezeTime)
 	{
 		Int numNonLocalPlayers=0;
 		Int nonLocalPlayerIndices[MAX_PLAYER_COUNT];
+#ifdef __ANDROID__
+		static UnsignedInt s_lastGhostFrame = 0xFFFFFFFFu;
+		static Int s_lastGhostPlayer = -1;
+		static Bool s_lastGhostInGame = FALSE;
+		const Bool updateGhosts = !curInGame || !s_lastGhostInGame || curLogicFrame <= 1
+			|| curLogicFrame != s_lastGhostFrame || localPlayerIndex != s_lastGhostPlayer;
+#else
+		const Bool updateGhosts = TRUE;
+#endif
 
 #if defined(_DEBUG) || defined(_INTERNAL)
 		if (TheGlobalData->m_shroudOn)
@@ -1176,22 +1209,48 @@ void GameClient::update( void )
 						nonLocalPlayerIndices[numNonLocalPlayers++]=player->getPlayerIndex();
 				}
 				//update ghostObjects which don't have drawables or objects.
-				TheGhostObjectManager->updateOrphanedObjects(nonLocalPlayerIndices,numNonLocalPlayers);
+				if (updateGhosts)
+					TheGhostObjectManager->updateOrphanedObjects(nonLocalPlayerIndices,numNonLocalPlayers);
 			}
-			else
+			else if (updateGhosts)
 			{
 				TheGhostObjectManager->updateOrphanedObjects(NULL,0);
 			}
+#ifdef __ANDROID__
+			if (updateGhosts)
+			{
+				s_lastGhostFrame = curLogicFrame;
+				s_lastGhostPlayer = localPlayerIndex;
+				s_lastGhostInGame = curInGame;
+			}
+#endif
 		}
 
 
 		// call the update for all client drawables
+#ifdef __ANDROID__
+		static UnsignedInt s_lastShroudFrame = 0xFFFFFFFFu;
+		static Int s_lastShroudPlayer = -1;
+		static ObjectID s_lastShroudObjId = INVALID_ID;
+		static Bool s_lastShroudInGame = FALSE;
+		const Bool skipShroudRefresh = curInGame && !freezeTime && curLogicFrame > 1
+			&& curLogicFrame == s_lastShroudFrame
+			&& localPlayerIndex == s_lastShroudPlayer
+			&& curObjIdCounter == s_lastShroudObjId
+			&& s_lastShroudInGame;
+		PlainUnitUpdateContext updateCtx = { localPlayerIndex, skipShroudRefresh };
+		const std::vector<DrawableID> &busyDrawables = walkDrawablesInJobs( WALK_OBJECTS, updatePlainUnit, &updateCtx );
+#else
 		const std::vector<DrawableID> &busyDrawables = walkDrawablesInJobs( WALK_OBJECTS, updatePlainUnit, &localPlayerIndex );
+#endif
 		for( size_t busy = 0; busy < busyDrawables.size(); ++busy )
 		{
 			Drawable *draw = findDrawableByID( busyDrawables[ busy ] );
 			if( draw == NULL )
 				continue;		// freed by an earlier one's update
+#ifdef __ANDROID__
+			if( !skipShroudRefresh )
+#endif
 #if defined(_DEBUG) || defined(_INTERNAL)
 			if (TheGlobalData->m_shroudOn)
 #else
@@ -1252,6 +1311,15 @@ void GameClient::update( void )
 			}
 			draw->updateDrawable();
 		}
+#ifdef __ANDROID__
+		if( !skipShroudRefresh )
+		{
+			s_lastShroudFrame = curLogicFrame;
+			s_lastShroudPlayer = localPlayerIndex;
+			s_lastShroudObjId = curObjIdCounter;
+			s_lastShroudInGame = curInGame;
+		}
+#endif
 	}
 	GameEngine_notePark( PARK_DRAWABLES, parkStart );
 
@@ -1262,6 +1330,19 @@ void GameClient::update( void )
 	// frozen time included, as the draw asked it.  The walk above has filled the cache for this player,
 	// so this reads it; the draw no longer calls into the partition beside a tick.
 	parkStart = Clock_Ticks();
+#ifdef __ANDROID__
+	static UnsignedInt s_lastDrawReadsFrame = 0xFFFFFFFFu;
+	static Int s_lastDrawReadsPlayer = -1;
+	static ObjectID s_lastDrawReadsObjId = INVALID_ID;
+	static Bool s_lastDrawReadsInGame = FALSE;
+	const Bool skipDrawReads = curInGame && !realFreeze && curLogicFrame > 1
+		&& curLogicFrame == s_lastDrawReadsFrame
+		&& localPlayerIndex == s_lastDrawReadsPlayer
+		&& curObjIdCounter == s_lastDrawReadsObjId
+		&& s_lastDrawReadsInGame;
+	if( !skipDrawReads )
+	{
+#endif
 	Int wrecksLying = 0;
 	Drawable *oldestWreck = NULL;		// the list has the newest first
 	const std::vector<DrawableID> &unreadDrawables = walkDrawablesInJobs( WALK_OBJECTS, readPlainUnit, &localPlayerIndex );
@@ -1330,8 +1411,25 @@ void GameClient::update( void )
 		draw->setShroudForDraw( status, FALSE );
 	}
 	// ponytail: one a pass, which a pass a tick keeps up with; a loop if a bomb ever leaves more
-	if( wrecksLying > KeptWreck::MOST_HULKS )
+	Int wreckLimit = KeptWreck::MOST_HULKS;
+#ifdef __ANDROID__
+	if( const char *limit = std::getenv( "ZH_ANDROID_WRECK_LIMIT" ) )
+	{
+		char *end = NULL;
+		long value = std::strtol( limit, &end, 10 );
+		if( end != limit && *end == '\0' && value >= 0 && value <= KeptWreck::MOST_HULKS )
+			wreckLimit = (Int)value;
+	}
+#endif
+	if( wrecksLying > wreckLimit )
 		oldestWreck->takeWreck();
+#ifdef __ANDROID__
+		s_lastDrawReadsFrame = curLogicFrame;
+		s_lastDrawReadsPlayer = localPlayerIndex;
+		s_lastDrawReadsObjId = curObjIdCounter;
+		s_lastDrawReadsInGame = curInGame;
+	}
+#endif
 	GameEngine_notePark( PARK_DRAWREADS, parkStart );
 
 	CaptureLook_update();
@@ -2008,14 +2106,14 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		for( std::set<AsciiString>::const_iterator it = exactSides.begin(); it != exactSides.end(); ++it )
 			baseSides.erase( *it );
 	}
-	auto preloads = [&activeSides]( const ThingTemplate *candidate )
+	auto preloads = [&activeSides, &baseSides]( const ThingTemplate *candidate )
 	{
 		if( candidate->isKindOf( KINDOF_PARACHUTE ) || candidate->isKindOf( KINDOF_PARACHUTABLE )
 			|| TheGlobalData->m_preloadEverything )
 			return true;
 		if( !candidate->isKindOf( KINDOF_PRELOAD ) )
 			return false;
-		if( candidate->isKindOf( KINDOF_SHRUBBERY ) || candidate->isKindOf( KINDOF_PROJECTILE )
+		if( candidate->isKindOf( KINDOF_SHRUBBERY )
 			|| candidate->isKindOf( KINDOF_PROP ) || candidate->isKindOf( KINDOF_INERT )
 			|| candidate->isKindOf( KINDOF_MINE )
 			|| ( candidate->isKindOf( KINDOF_IMMOBILE ) && !candidate->isKindOf( KINDOF_STRUCTURE ) ) )
@@ -2025,13 +2123,42 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		AsciiString ownerSide = candidate->getDefaultOwningSide();
 		ownerSide.toLower();
 		return ownerSide.isEmpty() || ownerSide == "civilian" || ownerSide == "observer"
-			|| activeSides.find( ownerSide ) != activeSides.end();
+			|| activeSides.find( ownerSide ) != activeSides.end()
+			|| ( candidate->isKindOf( KINDOF_PROJECTILE ) && baseSides.find( ownerSide ) != baseSides.end() );
 	};
 #else
-	auto preloads = []( const ThingTemplate *candidate )
+	// Upstream v6.1.1 (4bcfb9114): skip preloading unplayed base sides in plain matches.
+	std::set<AsciiString> absentSides;
+	if( TheGameLogic->isExtremeAI() )
 	{
-		return candidate->isKindOf( KINDOF_PRELOAD ) || candidate->isKindOf( KINDOF_PARACHUTE )
-			|| candidate->isKindOf( KINDOF_PARACHUTABLE ) || TheGlobalData->m_preloadEverything;
+		std::set<AsciiString> playedBases;
+		Bool hasBoss = FALSE;
+		for( Int p = 0; p < ThePlayerList->getPlayerCount(); ++p )
+		{
+			const Player *player = ThePlayerList->getNthPlayer( p );
+			if( !player->isPlayableSide() )
+				continue;
+			if( player->getSide().compareNoCase( "Boss" ) == 0 )
+			{
+				hasBoss = TRUE;
+				break;
+			}
+			playedBases.insert( player->getBaseSide() );
+		}
+		if( !hasBoss )
+		{
+			for( Int i = 0; i < ThePlayerTemplateStore->getPlayerTemplateCount(); ++i )
+			{
+				const PlayerTemplate *army = ThePlayerTemplateStore->getNthPlayerTemplate( i );
+				if( army->isPlayableSide() && playedBases.count( army->getBaseSide() ) == 0 )
+					absentSides.insert( army->getSide() );
+			}
+		}
+	}
+	auto preloads = [&absentSides]( const ThingTemplate *candidate )
+	{
+		return TheGlobalData->m_preloadEverything || candidate->isKindOf( KINDOF_PARACHUTE ) || candidate->isKindOf( KINDOF_PARACHUTABLE )
+			|| ( candidate->isKindOf( KINDOF_PRELOAD ) && absentSides.count( candidate->getDefaultOwningSide() ) == 0 );
 	};
 #endif
 

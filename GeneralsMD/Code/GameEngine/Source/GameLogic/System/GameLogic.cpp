@@ -4389,8 +4389,19 @@ void GameLogic::beginAwakeRun(UnsignedInt now)
 		running.push_back(m_sleepyUpdates.front());
 		removeFromSleepyHeap(0);
 	}
-	std::inplace_merge(running.begin(), running.begin() + stayedAwake, running.end(),
-		[](const SleepyEntry &a, const SleepyEntry &b) { return a.key < b.key; });
+	if (stayedAwake && stayedAwake < running.size())
+	{
+		// The run and the newly due heap entries are already sorted. Keep the merge buffer
+		// across frames so this hot path does not ask the allocator for a temporary each tick.
+		m_awakeMergeScratch.resize(running.size());
+		std::vector<SleepyEntry>::iterator mergedEnd = std::merge(
+			running.begin(), running.begin() + stayedAwake, running.begin() + stayedAwake, running.end(),
+			m_awakeMergeScratch.begin(),
+			[](const SleepyEntry &a, const SleepyEntry &b) { return a.key < b.key; });
+		m_awakeMergeScratch.resize(mergedEnd - m_awakeMergeScratch.begin());
+		running.swap(m_awakeMergeScratch);
+	}
+	m_awakeMergeScratch.clear();
 	for (size_t i = 0; i < running.size(); ++i)
 	{
 		if (running[i].module != NULL)

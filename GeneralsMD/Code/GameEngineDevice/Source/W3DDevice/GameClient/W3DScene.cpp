@@ -1556,12 +1556,44 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 #endif
 
 		//don't draw transparent in this mode because they interfere with destination alpha
+#ifdef __ANDROID__
+		const unsigned androidDirectDrawsBefore = DX8Wrapper::Get_Draw_Calls();
+#endif
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 		{
 			DoParticles(rinfo);	//queue up particles for rendering.
 		}
+#ifdef __ANDROID__
+		const unsigned androidDirectDraws = DX8Wrapper::Get_Draw_Calls() - androidDirectDrawsBefore;
+		const unsigned androidFlushDrawsBefore = DX8Wrapper::Get_Draw_Calls();
+#endif
 
 		SortingRendererClass::Flush();	//draw sorted translucent polys like particles.
+#ifdef __ANDROID__
+		{
+			const unsigned androidFlushDraws = DX8Wrapper::Get_Draw_Calls() - androidFlushDrawsBefore;
+			static UnsignedInt s_androidSplitFrames = 0;
+			static UnsignedInt s_androidDirectSum = 0;
+			static UnsignedInt s_androidFlushSum = 0;
+			static UnsignedInt s_androidPeakLogs = 0;
+			++s_androidSplitFrames;
+			s_androidDirectSum += androidDirectDraws;
+			s_androidFlushSum += androidFlushDraws;
+			if ((androidDirectDraws + androidFlushDraws > 250 && s_androidPeakLogs < 5) || (s_androidSplitFrames % 300) == 0) {
+				unsigned srNodes = 0, srClasses = 0, srEntries = 0;
+				float srS = 0, srC = 0, srD = 0;
+				SortingRendererClass::Get_Last_Flush_Stats(srNodes, srClasses);
+				SortingRendererClass::Get_Flush_Profile(srEntries, srS, srC, srD);
+				if (androidDirectDraws + androidFlushDraws > 250) ++s_androidPeakLogs;
+				DEBUG_LOG(("ANDROID TRANSLUCENT SPLIT: frame=%u direct=%u flush=%u (avg direct=%.1f flush=%.1f) classes=%u nodes=%u entries=%u\n",
+					TheGameLogic ? TheGameLogic->getFrame() : 0,
+					androidDirectDraws, androidFlushDraws,
+					(double)s_androidDirectSum / s_androidSplitFrames,
+					(double)s_androidFlushSum / s_androidSplitFrames,
+					srClasses, srNodes, srEntries));
+			}
+		}
+#endif
 #ifdef DEBUG_LOGGING
 		tTranslucentEnd = Clock_Ticks();
 		TheTranslucentMS += sceneElapsedMS( tTranslucentStart, tTranslucentEnd );

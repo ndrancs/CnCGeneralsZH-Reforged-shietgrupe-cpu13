@@ -111,6 +111,10 @@ public:
 	unsigned int Pipelines_Built() const { return Built; }
 	/// Names a program for a refusal's log line (the device points it at SdlProgramCache::Key_Of).
 	std::function<std::string(const SDL_GPUShader *)> Describe_Shader;
+#ifdef __ANDROID__
+	/// Pre-compiles pipelines recorded in ZH_SHADER_CACHE_DIR/pipelines-v1.bin from prior sessions.
+	unsigned int Warm_From_Cache(const std::function<SDL_GPUShader *(const std::string &, bool)> &resolve_shader);
+#endif
 
 private:
 	SDL_GPUDevice *Device;
@@ -118,6 +122,9 @@ private:
 	SdlPipelineKey LastKey;
 	SDL_GPUGraphicsPipeline *LastPipeline;
 	unsigned int Built;
+#ifdef __ANDROID__
+	bool Warming;
+#endif
 };
 
 /// A sampler's description from D3D9's sampler states (the device's SamplerStates row).  False, with

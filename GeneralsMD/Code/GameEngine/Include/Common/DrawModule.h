@@ -118,6 +118,7 @@ public:
 	virtual void smoothMotionCapture(UnsignedInt clientFrame, Bool marked) { }
 	virtual void smoothMotionApply(Real alpha) { }
 	virtual void smoothMotionRestore() { }
+	virtual Bool hasActiveSmoothMotion() const { return FALSE; }
 	virtual void reactToGeometryChange() = 0;
 
 	/** A weapon's hit landed on the object at pos, a blast of this radius (0 for a direct hit), and took

@@ -111,6 +111,9 @@ PosixDevice9::PosixDevice9(PosixDirect3D9 *adapter, RenderWindow window, const D
 	Gpu(NULL),
 	Programs(NULL),
 	Pipelines(NULL),
+#ifdef __ANDROID__
+	PipelinesWarmed(false),
+#endif
 	Samplers(NULL),
 	Mirrors(NULL),
 	DrawsRecorded(0),
@@ -190,6 +193,14 @@ PosixDevice9::~PosixDevice9()
 			" %u of the flushes for the draw limit (%u draws)\n",
 			Gpu->Flushes_Total(), Gpu->Flushes_In_Flight_Most(), Gpu->Flush_Waits(), Gpu->Flush_Limit(),
 			Gpu->Draw_Limit_Flushes(), Gpu->Batch_Draw_Limit());
+		for (std::map<std::string, unsigned int>::const_iterator it = Gpu->Flush_Reason_Counts().begin();
+			it != Gpu->Flush_Reason_Counts().end(); ++it) {
+			fprintf(stderr, "PosixDevice9: flush reason %s: %u\n", it->first.c_str(), it->second);
+		}
+		if (Mirrors != NULL) {
+			fprintf(stderr, "PosixDevice9: resource update flushes %u, texture uploads %u, buffer uploads %u\n",
+				Mirrors->Stale_Flushes(), Mirrors->Textures_Uploaded(), Mirrors->Buffers_Uploaded());
+		}
 		for (std::map<std::string, unsigned int>::const_iterator it = DrawRefusals.begin(); it != DrawRefusals.end(); ++it) {
 			fprintf(stderr, "PosixDevice9:   refused %u: %s\n", it->second, it->first.c_str());
 		}
@@ -652,6 +663,14 @@ RenderResult PosixDevice9::BeginScene()
 	if (InScene) {
 		return D3DERR_INVALIDCALL;
 	}
+#ifdef __ANDROID__
+	if (!PipelinesWarmed && Pipelines != NULL && Programs != NULL) {
+		PipelinesWarmed = true;
+		Pipelines->Warm_From_Cache([this](const std::string &key, bool vertex_stage) {
+			return Programs->Load_Cached_Program(key, vertex_stage);
+		});
+	}
+#endif
 	InScene = true;
 	return D3D_OK;
 }

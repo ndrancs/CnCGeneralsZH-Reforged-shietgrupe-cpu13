@@ -550,6 +550,9 @@ protected:
 	SdlGpuFrame *Gpu;					///< the SDL3 GPU frame, with a window only
 	SdlProgramCache *Programs;			///< the draw's caches and GPU copies, with the frame
 	SdlPipelineCache *Pipelines;
+#ifdef __ANDROID__
+	bool PipelinesWarmed;
+#endif
 	SdlSamplerCache *Samplers;
 	SdlResourceMirrors *Mirrors;
 	unsigned int DrawsRecorded;

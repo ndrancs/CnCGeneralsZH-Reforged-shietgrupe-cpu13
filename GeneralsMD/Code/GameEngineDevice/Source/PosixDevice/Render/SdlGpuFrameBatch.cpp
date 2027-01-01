@@ -350,7 +350,7 @@ void SdlGpuFrame::End_Batch()
 
 // The copy pass: the staging stream into its GPU buffer, and the queued uploads into the GPU copies,
 // all from one transfer buffer.  Then the passes.
-bool SdlGpuFrame::Record_Batch(SDL_GPUCommandBuffer * commands)
+bool SdlGpuFrame::Record_Batch(SDL_GPUCommandBuffer * commands, bool for_present)
 {
 	if (Commands.empty() && Uploads.empty()) {
 		return true;
@@ -428,12 +428,12 @@ bool SdlGpuFrame::Record_Batch(SDL_GPUCommandBuffer * commands)
 		}
 		SDL_EndGPUCopyPass(copy);
 	}
-	return Record_Passes(commands, StreamBuffer);
+	return Record_Passes(commands, StreamBuffer, for_present);
 }
 
 // A pass over the target with these load operations.
 bool SdlGpuFrame::Begin_Pass(SDL_GPUCommandBuffer * commands, const SdlTarget & target, bool clear_colour, bool clear_depth,
-	bool clear_stencil, uint32_t argb, float z, uint32_t stencil_value, SDL_GPURenderPass ** pass)
+	bool clear_stencil, uint32_t argb, float z, uint32_t stencil_value, SDL_GPURenderPass ** pass, bool store_depth)
 {
 	SDL_GPUColorTargetInfo colour;
 	SDL_zero(colour);
@@ -450,13 +450,13 @@ bool SdlGpuFrame::Begin_Pass(SDL_GPUCommandBuffer * commands, const SdlTarget & 
 	depth.clear_depth = z;
 	depth.clear_stencil = (Uint8)stencil_value;
 	depth.load_op = clear_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-	depth.store_op = SDL_GPU_STOREOP_STORE;
+	depth.store_op = store_depth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
 	const unsigned format = Target_Depth_Format(target);
 	const bool has_stencil = format == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT
 		|| format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
 	depth.stencil_load_op = !has_stencil ? SDL_GPU_LOADOP_DONT_CARE
 		: clear_stencil ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-	depth.stencil_store_op = has_stencil ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+	depth.stencil_store_op = (has_stencil && store_depth) ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
 	*pass = SDL_BeginGPURenderPass(commands, target.Colour ? &colour : NULL, target.Colour ? 1 : 0,
 		target.Depth ? &depth : NULL);
 	return *pass != NULL;
@@ -539,7 +539,7 @@ void SdlGpuFrame::Record_Blit(SDL_GPUTexture * source, const int32_t source_rect
 // blit, a whole-target clear, a change of target, or the end.  A clear that no draw on its target
 // follows gets a pass of its own.  Every pass has a depth-stencil: a pipeline's depth format is always
 // the frame's, and a draw with no depth surface bound has its depth state off instead.
-bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer * stream)
+bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer * stream, bool for_present)
 {
 	SDL_GPURenderPass * pass = NULL;
 	uint32_t pass_target = 0;
@@ -611,8 +611,52 @@ bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer *
 			continue;
 		}
 		if (pass == NULL) {
+			bool store_depth = true;
+#ifdef __ANDROID__
+			const SdlTarget &curTarget = Targets[command->Target];
+			if (for_present && curTarget.Depth != NULL) {
+				const unsigned fmt = Target_Depth_Format(curTarget);
+				const bool has_stencil = fmt == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT
+					|| fmt == SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+				size_t j = i;
+				while (j < Commands.size()) {
+					const Command &c = Commands[j];
+					if (c.IsBlit || c.IsDepthSnapshot || (!c.IsDraw && !c.IsRect) || c.Target != command->Target) {
+						break;
+					}
+					++j;
+				}
+				store_depth = false;
+				bool cleared_depth = false;
+				bool cleared_stencil = false;
+				for (; j < Commands.size(); ++j) {
+					const Command &c = Commands[j];
+					if ((c.IsDepthSnapshot || c.IsBlit) && c.BlitSource == curTarget.Depth) {
+						store_depth = true;
+						break;
+					}
+					if (c.IsBlit) {
+						continue;
+					}
+					if (!c.IsDraw && !c.IsRect) {
+						if (Targets[c.Target].Depth == curTarget.Depth) {
+							if (c.Depth) cleared_depth = true;
+							if (c.Stencil) cleared_stencil = true;
+							if (cleared_depth && (!has_stencil || cleared_stencil)) {
+								break;
+							}
+						}
+						continue;
+					}
+					if (Targets[c.Target].Depth == curTarget.Depth) {
+						store_depth = true;
+						break;
+					}
+				}
+			}
+#endif
 			if (!Begin_Pass(commands, Targets[command->Target], pending && clear_colour, pending && clear_depth,
-				pending && clear_stencil, argb, z, stencil_value, &pass)) {
+				pending && clear_stencil, argb, z, stencil_value, &pass, store_depth)) {
 				return false;
 			}
 			pending = clear_colour = clear_depth = clear_stencil = false;

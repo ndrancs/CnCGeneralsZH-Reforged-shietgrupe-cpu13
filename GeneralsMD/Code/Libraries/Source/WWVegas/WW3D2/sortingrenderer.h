@@ -88,6 +88,9 @@ public:
 	/// buffers is copy, and Draw_Triangles is draw.  A frame flushes more than once.
 	static void Reset_Flush_Profile();
 	static void Get_Flush_Profile(unsigned &entries, float &sort_ms, float &copy_ms, float &draw_ms);
+#ifdef __ANDROID__
+	static void Get_Last_Flush_Stats(unsigned &nodes, unsigned &classes);
+#endif
 
 	/// Where the flush can hand work to more threads: work(0..count-1, context), returning once all of
 	/// it is done.  WW3D2 cannot see the game's job pool, so the device layer installs one; without it

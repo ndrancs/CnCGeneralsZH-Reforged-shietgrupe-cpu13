@@ -29,6 +29,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -794,6 +795,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
 
     // ---------------------------------------------------------------------------------- settings & hud
 
+    static final String PREF_SHADER_CACHE = "pref_shader_cache";
+    static final String PREF_SHADOW_MODE = "pref_shadow_mode";
+    static final String PREF_CLOUD_SHADOWS = "pref_cloud_shadows";
+    static final String PREF_WRECK_LIMIT = "pref_wreck_limit";
     static final String PREF_RENDER_LINES = "pref_render_lines";
     static final String PREF_PRELOAD_MODE = "pref_preload_mode";
     static final String PREF_PARTICLE_CAP = "pref_particle_cap";
@@ -812,10 +817,16 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     static final String PREF_RAIL_FPS = "pref_rail_fps";
     static final String PREF_RAIL_GROUPS = "pref_rail_groups";
     static final String PREF_RAIL_MASK = "pref_rail_mask";
+    static final String PREF_SMOKE_SORT_QUANT = "pref_smoke_sort_quant";
+    static final String PREF_RAIL_ALPHA_PCT = "pref_rail_alpha_pct";
+    static final String PREF_RAIL_SCALE_PCT = "pref_rail_scale_pct";
+    static final String PREF_TOUCH_BOX_DELAY = "pref_touch_box_delay";
+    static final String PREF_TOUCH_PAN_PCT = "pref_touch_pan_pct";
+    static final String PREF_TOUCH_ZOOM_PCT = "pref_touch_zoom_pct";
     private static final String PREF_LAST_BENCH_NAME = "pref_last_bench_name";
     private static final String PREF_LAST_BENCH_FRAMES = "pref_last_bench_frames";
     private static final String PREF_LAST_BENCH_TS = "pref_last_bench_ts";
-    private static final int RAIL_ALL_MASK = 0x7FFF;
+    private static final int RAIL_ALL_MASK = 0xFFFFF;
 
     private static final int[] RENDER_LINES_OPTS = { 540, 720, 810, 1080 };
     private static final int[] PARTICLE_CAP_OPTS = { 400, 800, 1200 };
@@ -833,7 +844,8 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     private static final String[] RAIL_SHORTCUT_NAMES = {
         "BOX Select", "ATK Move", "FRC Fire", "STP Stop", "SCT Scatter",
         "WPT Waypoint", "WRK Worker", "TYP Type", "ALL Units", "HOM Base",
-        "V1 Mark 1", "V2 Mark 2", "5x Queue", "GRD Guard", "PAU Pause"
+        "V1 Mark 1", "V2 Mark 2", "5x Queue", "GRD Guard", "PAU Pause",
+        "G1 Group 1", "G2 Group 2", "G3 Group 3", "G4 Group 4", "G5 Group 5"
     };
 
     private String settingsSummary() {
@@ -869,16 +881,16 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         rows.addView(look.caps(this, "1-TAP PERFORMANCE PRESETS", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
         LinearLayout presetRow1 = new LinearLayout(this);
         presetRow1.setOrientation(LinearLayout.HORIZONTAL);
-        presetRow1.addView(presetChip("BATTERY", "540p · 30 FPS · VSync", () -> applyPreset(540, 30, "vsync", "1.0", 400, 1)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        presetRow1.addView(presetChip("BATTERY", "540p · 30 FPS · Decals", () -> applyPreset(540, 30, "vsync", "1.0", 400, 1, 1, false, 25)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
         presetRow1.addView(new View(this), new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
-        presetRow1.addView(presetChip("BALANCED", "720p · 60 FPS · Mailbox", () -> applyPreset(720, 60, "auto", "0.0", 800, 1)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        presetRow1.addView(presetChip("BALANCED", "720p · 60 FPS · Decals", () -> applyPreset(720, 60, "auto", "0.0", 800, 1, 1, true, 100)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
         rows.addView(presetRow1, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
         LinearLayout presetRow2 = new LinearLayout(this);
         presetRow2.setOrientation(LinearLayout.HORIZONTAL);
-        presetRow2.addView(presetChip("MAX FPS", "720p · 120 FPS · +0.5 Mip", () -> applyPreset(720, 120, "auto", "0.5", 400, 1)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        presetRow2.addView(presetChip("MAX FPS", "720p · 120 FPS · No Shd", () -> applyPreset(720, 120, "auto", "0.5", 400, 1, 0, false, 25)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
         presetRow2.addView(new View(this), new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
-        presetRow2.addView(presetChip("ULTRA", "1080p · 60 FPS · Sharp", () -> applyPreset(1080, 60, "auto", "0.0", 1200, 2)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
+        presetRow2.addView(presetChip("ULTRA", "1080p · 60 FPS · Full Shd", () -> applyPreset(1080, 60, "auto", "0.0", 1200, 2, 2, true, 150)), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 6), 1));
         rows.addView(presetRow2, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, Look.GAP));
 
         // --- Performance & Loading ---
@@ -890,6 +902,26 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             for (int i = 0; i < RENDER_LINES_OPTS.length; i++)
                 if (RENDER_LINES_OPTS[i] == cur) idx = i;
             prefs.edit().putInt(PREF_RENDER_LINES, RENDER_LINES_OPTS[(idx + 1) % RENDER_LINES_OPTS.length]).apply();
+        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Shader Cache", "Reuse compiled shaders between launches",
+            () -> prefs.getBoolean(PREF_SHADER_CACHE, true), "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_SHADER_CACHE, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        final String[] shadowModes = { "Off", "Decals only", "Game settings" };
+        rows.addView(settingCycleRow("Shadows", "Decals reduce the cost of unit shadows", () ->
+            shadowModes[Math.max(0, Math.min(2, prefs.getInt(PREF_SHADOW_MODE, 2)))], () ->
+            prefs.edit().putInt(PREF_SHADOW_MODE, (prefs.getInt(PREF_SHADOW_MODE, 2) + 1) % 3).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(settingToggleRow("Cloud Shadows", "Allow moving cloud shadows from game settings",
+            () -> prefs.getBoolean(PREF_CLOUD_SHADOWS, true), "ALLOW", "OFF",
+            v -> prefs.edit().putBoolean(PREF_CLOUD_SHADOWS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        final int[] wreckLimits = { 0, 25, 50, 100, 150 };
+        rows.addView(settingCycleRow("Retained Wreck Limit", "Old visual wrecks clear away in Reforged graphics", () ->
+            String.valueOf(prefs.getInt(PREF_WRECK_LIMIT, 150)), () -> {
+            int current = prefs.getInt(PREF_WRECK_LIMIT, 150);
+            int next = 0;
+            for (int i = 0; i < wreckLimits.length; ++i)
+                if (wreckLimits[i] == current) next = (i + 1) % wreckLimits.length;
+            prefs.edit().putInt(PREF_WRECK_LIMIT, wreckLimits[next]).apply();
         }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
         rows.addView(settingCycleRow("Match Preload Budget", "Active factions load first; rest stream on demand", () -> {
@@ -918,10 +950,15 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_HEALTHBAR_CULL, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingToggleRow("Adaptive Dynamic LOD", "Scales debris and particles down during heavy drops",
+        rows.addView(settingToggleRow("Adaptive Dynamic LOD", "Reduces particle detail during heavy drops",
             () -> prefs.getBoolean(PREF_DYNAMIC_LOD, true),
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_DYNAMIC_LOD, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingToggleRow("Coarse Smoke Sort", "Depth-buckets smoke draws to cut Mali draw calls",
+            () -> prefs.getBoolean(PREF_SMOKE_SORT_QUANT, true),
+            "ON", "OFF",
+            v -> prefs.edit().putBoolean(PREF_SMOKE_SORT_QUANT, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
         rows.addView(settingCycleRow("Vulkan Present Mode", "Mailbox cuts latency; VSync keeps thermals cooler", () -> {
             String p = prefs.getString(PREF_PRESENT_MODE, "auto");
@@ -962,71 +999,80 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
             prefs.edit().putString(PREF_MIP_BIAS, MIP_BIAS_OPTS[(idx + 1) % MIP_BIAS_OPTS.length]).apply();
         }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        // --- Floating HUD Shortcut Rail ---
-        rows.addView(look.caps(this, "FLOATING HUD RAIL", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+        // --- Touch Controls (AoE2HD Style) ---
+        rows.addView(look.caps(this, "TOUCH CONTROLS (AoE2HD STYLE)", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
 
-        rows.addView(settingToggleRow("Show Floating Rail", "Scrollable shortcut rail, groups & FPS badge",
+        rows.addView(settingSliderRow("Box Selection Delay", "Hold time before dragging draws a selection box", "ms", 100, 400, 10,
+            () -> prefs.getInt(PREF_TOUCH_BOX_DELAY, 250),
+            v -> prefs.edit().putInt(PREF_TOUCH_BOX_DELAY, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingSliderRow("Camera Pan Sensitivity", "Speed of single-finger map panning", "%", 50, 200, 5,
+            () -> prefs.getInt(PREF_TOUCH_PAN_PCT, 100),
+            v -> prefs.edit().putInt(PREF_TOUCH_PAN_PCT, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingSliderRow("Pinch Zoom Sensitivity", "Speed of two-finger pinch zooming", "%", 50, 200, 5,
+            () -> prefs.getInt(PREF_TOUCH_ZOOM_PCT, 100),
+            v -> prefs.edit().putInt(PREF_TOUCH_ZOOM_PCT, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        // --- Moveable Unified Floating Dropdown HUD ---
+        rows.addView(look.caps(this, "FLOATING HUD DROPDOWN", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+        TextView railTip = look.text(this, "Drag :: grip to move anywhere · Tap Keys +/− to fold · Hold G1–G5 or V1/V2 to save", Look.SMALL, Look.MUTED, false);
+        railTip.setSingleLine(false);
+        rows.addView(railTip, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 4));
+
+        rows.addView(settingToggleRow("Show Floating Dropdown", "Unified moveable shortcut & control-group panel",
             () -> prefs.getBoolean(PREF_RAIL_ENABLED, true),
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_RAIL_ENABLED, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingCycleRow("Rail Dock Side", "Place the rail on the left or right edge",
-            () -> "right".equals(prefs.getString(PREF_RAIL_SIDE, "left")) ? "Right" : "Left",
-            () -> {
-                String next = "right".equals(prefs.getString(PREF_RAIL_SIDE, "left")) ? "left" : "right";
-                prefs.edit().putString(PREF_RAIL_SIDE, next).apply();
-            }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        rows.addView(settingSliderRow("Dropdown Opacity", "Adjust transparency over the battlefield", "%", 30, 100, 5,
+            () -> prefs.getInt(PREF_RAIL_ALPHA_PCT, 85),
+            v -> prefs.edit().putInt(PREF_RAIL_ALPHA_PCT, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingCycleRow("Rail Columns", "1-column scrollable or compact 2-column grid",
+        rows.addView(settingSliderRow("Dropdown Size", "Continuous touch target scaling (75–150%)", "%", 75, 150, 5,
+            () -> prefs.getInt(PREF_RAIL_SCALE_PCT, 100),
+            v -> prefs.edit().putInt(PREF_RAIL_SCALE_PCT, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+
+        rows.addView(settingCycleRow("Dropdown Columns", "1-column scrollable or compact 2-column grid",
             () -> prefs.getInt(PREF_RAIL_COLS, 1) == 2 ? "2 Columns" : "1 Column",
             () -> {
                 int next = prefs.getInt(PREF_RAIL_COLS, 1) == 2 ? 1 : 2;
                 prefs.edit().putInt(PREF_RAIL_COLS, next).apply();
             }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingCycleRow("Rail Button Size", "Touch target size for shortcut buttons", () -> {
-            String s = prefs.getString(PREF_RAIL_SCALE, "medium");
-            for (int i = 0; i < RAIL_SCALE_OPTS.length; i++)
-                if (RAIL_SCALE_OPTS[i].equals(s)) return RAIL_SCALE_LABELS[i];
-            return "Medium";
-        }, () -> {
-            String s = prefs.getString(PREF_RAIL_SCALE, "medium");
-            int idx = 1;
-            for (int i = 0; i < RAIL_SCALE_OPTS.length; i++)
-                if (RAIL_SCALE_OPTS[i].equals(s)) idx = i;
-            prefs.edit().putString(PREF_RAIL_SCALE, RAIL_SCALE_OPTS[(idx + 1) % RAIL_SCALE_OPTS.length]).apply();
-        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
-
-        rows.addView(settingCycleRow("Rail Opacity", "Adjust transparency over the battlefield", () -> {
-            String a = prefs.getString(PREF_RAIL_ALPHA, "medium");
-            for (int i = 0; i < RAIL_ALPHA_OPTS.length; i++)
-                if (RAIL_ALPHA_OPTS[i].equals(a)) return RAIL_ALPHA_LABELS[i];
-            return "Medium";
-        }, () -> {
-            String a = prefs.getString(PREF_RAIL_ALPHA, "medium");
-            int idx = 1;
-            for (int i = 0; i < RAIL_ALPHA_OPTS.length; i++)
-                if (RAIL_ALPHA_OPTS[i].equals(a)) idx = i;
-            prefs.edit().putString(PREF_RAIL_ALPHA, RAIL_ALPHA_OPTS[(idx + 1) % RAIL_ALPHA_OPTS.length]).apply();
-        }), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
-
-        rows.addView(settingToggleRow("Rail Haptic Feedback", "Vibration tick on taps and longer pulse on save",
+        rows.addView(settingToggleRow("Haptic Feedback", "Vibration tick on taps, drag drop & group save",
             () -> prefs.getBoolean(PREF_RAIL_HAPTICS, true),
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_RAIL_HAPTICS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingToggleRow("FPS Badge", "Live frame rate counter in the top-left strip",
+        rows.addView(settingToggleRow("Live FPS Badge", "Compact frame rate counter in the top-left corner",
             () -> prefs.getBoolean(PREF_RAIL_FPS, true),
             "ON", "OFF",
             v -> prefs.edit().putBoolean(PREF_RAIL_FPS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        rows.addView(settingToggleRow("Control Groups (1-5)", "Tap to select, long-press to assign groups",
-            () -> prefs.getBoolean(PREF_RAIL_GROUPS, true),
-            "ON", "OFF",
-            v -> prefs.edit().putBoolean(PREF_RAIL_GROUPS, v).apply()), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
+        LinearLayout placeRow = new LinearLayout(this);
+        placeRow.setOrientation(LinearLayout.HORIZONTAL);
+        placeRow.addView(presetChip("PLACE LEFT", "Snap to left edge", () -> {
+            prefs.edit().putString(PREF_RAIL_SIDE, "left").apply();
+            writeRailLayoutFile(0.0f, 0.14f, false);
+            Toast.makeText(this, "Dropdown snapped left", Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 2), 1));
+        placeRow.addView(new View(this), new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
+        placeRow.addView(presetChip("PLACE RIGHT", "Snap to right edge", () -> {
+            prefs.edit().putString(PREF_RAIL_SIDE, "right").apply();
+            writeRailLayoutFile(1.0f, 0.14f, false);
+            Toast.makeText(this, "Dropdown snapped right", Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 2), 1));
+        placeRow.addView(new View(this), new LinearLayout.LayoutParams(look.px(Look.GAP), 1));
+        placeRow.addView(presetChip("RESET POS", "Restore default", () -> {
+            prefs.edit().putString(PREF_RAIL_SIDE, "left").apply();
+            deleteRailLayoutFile();
+            Toast.makeText(this, "Dropdown position reset", Toast.LENGTH_SHORT).show();
+        }), new LinearLayout.LayoutParams(0, look.px(Look.KEY + 2), 1));
+        rows.addView(placeRow, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 6));
 
-        // --- Shortcut Buttons (2-column toggle grid) ---
-        rows.addView(look.caps(this, "RAIL SHORTCUT BUTTONS", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
+        // --- Shortcut & Group Buttons (2-column toggle grid) ---
+        rows.addView(look.caps(this, "DROPDOWN SHORTCUTS & GROUPS (G1–G5)", Look.SMALL, Look.ACTIVE), row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 14));
 
         for (int i = 0; i < RAIL_SHORTCUT_NAMES.length; i += 2) {
             LinearLayout pair = new LinearLayout(this);
@@ -1071,6 +1117,10 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         foot.addView(spacer());
         addKey(foot, "RESET DEFAULTS", false, false, () -> {
             prefs.edit()
+                .remove(PREF_SHADER_CACHE)
+                .remove(PREF_SHADOW_MODE)
+                .remove(PREF_CLOUD_SHADOWS)
+                .remove(PREF_WRECK_LIMIT)
                 .remove(PREF_RENDER_LINES)
                 .remove(PREF_PRELOAD_MODE)
                 .remove(PREF_PARTICLE_CAP)
@@ -1089,7 +1139,14 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
                 .remove(PREF_RAIL_FPS)
                 .remove(PREF_RAIL_GROUPS)
                 .remove(PREF_RAIL_MASK)
+                .remove(PREF_SMOKE_SORT_QUANT)
+                .remove(PREF_RAIL_ALPHA_PCT)
+                .remove(PREF_RAIL_SCALE_PCT)
+                .remove(PREF_TOUCH_BOX_DELAY)
+                .remove(PREF_TOUCH_PAN_PCT)
+                .remove(PREF_TOUCH_ZOOM_PCT)
                 .apply();
+            deleteRailLayoutFile();
             showSettings();
         });
         panel.addView(foot, row(ViewGroup.LayoutParams.MATCH_PARENT, Look.PRIMARY_KEY, 12));
@@ -1098,6 +1155,71 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
     private interface StringSupplier { String get(); }
     private interface BoolSupplier { boolean get(); }
     private interface BoolConsumer { void accept(boolean v); }
+    private interface IntSupplier { int get(); }
+    private interface IntConsumer { void accept(int v); }
+
+    private void writeRailLayoutFile(float posX, float posY, boolean collapsed) {
+        try {
+            File f = new File(ZeroHourActivity.dataFolder(this), "rail_layout.cfg");
+            File parent = f.getParentFile();
+            if (parent != null && !parent.isDirectory()) parent.mkdirs();
+            String line = String.format(Locale.US, "%.4f %.4f %d\n", posX, posY, collapsed ? 1 : 0);
+            try (FileOutputStream out = new FileOutputStream(f, false)) {
+                out.write(line.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void deleteRailLayoutFile() {
+        try {
+            File f = new File(ZeroHourActivity.dataFolder(this), "rail_layout.cfg");
+            if (f.exists()) f.delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private LinearLayout settingSliderRow(String title, String subtitle, String unit, int min, int max, int step, IntSupplier get, IntConsumer set) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(look.px(14), look.px(8), look.px(14), look.px(8));
+        r.setBackground(look.outline(Look.FRAME));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(look.text(this, title, Look.BODY, Look.WHITE, true), wrap());
+        TextView sub = look.text(this, subtitle, Look.SMALL, Look.MUTED, false);
+        sub.setSingleLine(false);
+        words.addView(sub, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 2));
+        top.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        int cur = Math.max(min, Math.min(max, get.get()));
+        TextView badge = look.caps(this, cur + unit, Look.SMALL, Look.EDGE_LIT);
+        badge.setPadding(look.px(12), look.px(4), look.px(12), look.px(4));
+        badge.setBackground(look.outline(Look.EDGE));
+        top.addView(badge, wrap());
+        r.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        SeekBar bar = new SeekBar(this);
+        int steps = Math.max(1, (max - min) / step);
+        bar.setMax(steps);
+        bar.setProgress((cur - min) / step);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                int val = min + progress * step;
+                badge.setText(val + unit);
+                if (fromUser) set.accept(val);
+            }
+            public void onStartTrackingTouch(SeekBar sb) {}
+            public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bp.topMargin = look.px(6);
+        r.addView(bar, bp);
+        return r;
+    }
 
     private LinearLayout settingCycleRow(String title, String subtitle, StringSupplier value, Runnable onCycle) {
         LinearLayout r = new LinearLayout(this);
@@ -1173,8 +1295,13 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
         return chip;
     }
 
-    private void applyPreset(int renderLines, int fpsCap, String presentMode, String mipBias, int particleCap, int preloadMode) {
+    private void applyPreset(int renderLines, int fpsCap, String presentMode, String mipBias, int particleCap, int preloadMode, int shadowMode, boolean cloudShadows, int wreckLimit) {
         prefs.edit()
+            .putBoolean(PREF_SHADER_CACHE, true)
+            .putInt(PREF_SHADOW_MODE, shadowMode)
+            .putBoolean(PREF_CLOUD_SHADOWS, cloudShadows)
+            .putInt(PREF_WRECK_LIMIT, wreckLimit)
+            .putBoolean(PREF_SMOKE_SORT_QUANT, shadowMode < 2)
             .putInt(PREF_RENDER_LINES, renderLines)
             .putInt(PREF_FPS_CAP, fpsCap)
             .putString(PREF_PRESENT_MODE, presentMode)

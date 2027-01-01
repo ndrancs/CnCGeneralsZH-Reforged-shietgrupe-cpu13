@@ -61,7 +61,7 @@ void releaseShared(bool deviceAlive)
         if (shared.lowTarget.Colour) shared.frame->Release_After_Batch(shared.lowTarget.Colour, nullptr);
         if (shared.heatBackground.Colour) shared.frame->Release_After_Batch(shared.heatBackground.Colour, nullptr);
         // Pipelines cannot retire through Release_After_Batch.
-        shared.frame->Flush();
+        shared.frame->Flush("hazard_cloud_shared");
         SDL_WaitForGPUIdle(shared.gpu);
         SdlHazardCloudEmbers::shutdown();
         if (shared.vertexShader) SDL_ReleaseGPUShader(shared.gpu, shared.vertexShader);
@@ -436,7 +436,7 @@ bool Layer::uploadTerrain()
     if (!terrainDirty) return true;
     // Uploads precede every recorded draw in a batch; flush this layer's old
     // readers before replacing heights, just as for its independent flow map.
-    if (flowUsedBatch == frame->Batch() && !frame->Flush()) {
+    if (flowUsedBatch == frame->Batch() && !frame->Flush("hazard_cloud_flow_reader")) {
         fail("could not submit preceding terrain texture users");
         return false;
     }
@@ -468,7 +468,7 @@ bool Layer::uploadFlow()
     // Batch uploads run before all its draws. Submit any already-recorded user
     // before replacing the texture, otherwise that draw would read a later step.
     // Level-zero upload cycling then protects users in earlier submitted batches.
-    if (flowUsedBatch == frame->Batch() && !frame->Flush()) {
+    if (flowUsedBatch == frame->Batch() && !frame->Flush("hazard_cloud_flow_reader")) {
         fail("could not submit preceding interaction texture users");
         return false;
     }
@@ -547,7 +547,7 @@ bool Layer::render(const Camera &camera)
     SdlTarget target;
     if (!resolveSceneTarget(device, target)) return false;
     if (!resizeLowTarget(target.Width, target.Height)) return false;
-    if (frame->Batch_Is_Full() && !frame->Flush()) {
+    if (frame->Batch_Is_Full() && !frame->Flush("hazard_cloud_batch")) {
         fail("could not submit preceding scene draws");
         return false;
     }

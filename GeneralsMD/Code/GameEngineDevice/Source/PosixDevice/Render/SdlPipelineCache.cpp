@@ -28,6 +28,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
+
+#ifdef __ANDROID__
+static const uint32_t PIPELINE_CACHE_MAGIC = 0x4C50485Au; // "ZHPL"
+
+static std::string pipeline_cache_path()
+{
+	const char *folder = getenv("ZH_SHADER_CACHE_DIR");
+	if (folder == NULL || folder[0] == '\0') {
+		return std::string();
+	}
+	return std::string(folder) + "/pipelines-v1.bin";
+}
+#endif
 
 //-------------------------------------------------------------------------------------------------
 // The vertex layout.
@@ -302,6 +316,9 @@ SdlPipelineCache::SdlPipelineCache(SDL_GPUDevice *device) :
 	Device(device),
 	LastPipeline(NULL),
 	Built(0)
+#ifdef __ANDROID__
+	, Warming(false)
+#endif
 {
 	memset(&LastKey, 0, sizeof(LastKey));
 }
@@ -432,12 +449,108 @@ SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, b
 	}
 	else {
 		++Built;
+#ifdef __ANDROID__
+		if (!Warming && Describe_Shader) {
+			const std::string path = pipeline_cache_path();
+			if (!path.empty()) {
+				const std::string vsKey = Describe_Shader(key.VertexShader);
+				const std::string psKey = Describe_Shader(key.PixelShader);
+				if (!vsKey.empty() && !psKey.empty() && vsKey.size() <= 1024 && psKey.size() <= 1024) {
+					FILE *file = fopen(path.c_str(), "ab");
+					if (file != NULL) {
+						const uint32_t magic = PIPELINE_CACHE_MAGIC;
+						const uint32_t keySize = (uint32_t)sizeof(SdlPipelineKey);
+						SdlPipelineKey diskKey = key;
+						diskKey.VertexShader = NULL;
+						diskKey.PixelShader = NULL;
+						const uint16_t vsLen = (uint16_t)vsKey.size();
+						const uint16_t psLen = (uint16_t)psKey.size();
+						fwrite(&magic, sizeof(magic), 1, file);
+						fwrite(&keySize, sizeof(keySize), 1, file);
+						fwrite(&diskKey, sizeof(diskKey), 1, file);
+						fwrite(&vsLen, sizeof(vsLen), 1, file);
+						fwrite(&psLen, sizeof(psLen), 1, file);
+						fwrite(vsKey.data(), 1, vsLen, file);
+						fwrite(psKey.data(), 1, psLen, file);
+						fclose(file);
+					}
+				}
+			}
+		}
+#endif
 	}
 	Pipelines[key] = pipeline;
 	LastKey = key;
 	LastPipeline = pipeline;
 	return pipeline;
 }
+
+#ifdef __ANDROID__
+unsigned int SdlPipelineCache::Warm_From_Cache(
+	const std::function<SDL_GPUShader *(const std::string &, bool)> &resolve_shader)
+{
+	if (!resolve_shader) {
+		return 0;
+	}
+	const std::string path = pipeline_cache_path();
+	if (path.empty()) {
+		return 0;
+	}
+	FILE *file = fopen(path.c_str(), "rb");
+	if (file == NULL) {
+		return 0;
+	}
+	const Uint64 t0 = SDL_GetTicksNS();
+	unsigned int warmed = 0;
+	Warming = true;
+	for (unsigned int count = 0; count < 256; ++count) {
+		const double elapsedMs = (double)(SDL_GetTicksNS() - t0) / 1.0e6;
+		if (elapsedMs > 1000.0) {
+			break;
+		}
+		uint32_t magic = 0;
+		uint32_t keySize = 0;
+		SdlPipelineKey diskKey;
+		memset(&diskKey, 0, sizeof(diskKey));
+		uint16_t vsLen = 0;
+		uint16_t psLen = 0;
+		if (fread(&magic, sizeof(magic), 1, file) != 1
+			|| fread(&keySize, sizeof(keySize), 1, file) != 1
+			|| fread(&diskKey, sizeof(diskKey), 1, file) != 1
+			|| fread(&vsLen, sizeof(vsLen), 1, file) != 1
+			|| fread(&psLen, sizeof(psLen), 1, file) != 1) {
+			break;
+		}
+		if (magic != PIPELINE_CACHE_MAGIC || keySize != sizeof(SdlPipelineKey)
+			|| vsLen == 0 || psLen == 0 || vsLen > 1024 || psLen > 1024) {
+			break;
+		}
+		std::string vsKey(vsLen, '\0');
+		std::string psKey(psLen, '\0');
+		if (fread(&vsKey[0], 1, vsLen, file) != vsLen
+			|| fread(&psKey[0], 1, psLen, file) != psLen) {
+			break;
+		}
+		SDL_GPUShader *vs = resolve_shader(vsKey, true);
+		SDL_GPUShader *ps = resolve_shader(psKey, false);
+		if (vs == NULL || ps == NULL) {
+			continue;
+		}
+		diskKey.VertexShader = vs;
+		diskKey.PixelShader = ps;
+		if (Pipelines.find(diskKey) == Pipelines.end()) {
+			if (Pipeline(diskKey) != NULL) {
+				++warmed;
+			}
+		}
+	}
+	Warming = false;
+	fclose(file);
+	const double totalMs = (double)(SDL_GetTicksNS() - t0) / 1.0e6;
+	fprintf(stderr, "SdlPipelineCache: warmed %u pipelines in %.1f ms\n", warmed, totalMs);
+	return warmed;
+}
+#endif
 
 //-------------------------------------------------------------------------------------------------
 // Samplers.

@@ -246,6 +246,11 @@ public:
 										RenderParticles::CardLook look = RenderParticles::CARD_PLAIN, bool emissive = false,
 										bool hard_edge = false);
 
+	/// Draw pre-written billboard quads directly (bypassing SortingRenderer), batched into
+	/// MAX_QUAD_POINTS chunks with the same state Insert_Sorted_Billboards sets.  Render thread only.
+	static void				Draw_Direct_Billboards(const VertexFormatXYZNDUV2 *verts, int quads,
+										TextureClass *texture, const ShaderClass &shader);
+
 	/// One billboard's four vertices: the transform, corner table and frame UVs Render uses for a
 	/// billboarded QUADS group with per-point sizes, orientations, colours and frames, written the
 	/// same way so the vertices come out bit for bit the same.  color is packed already

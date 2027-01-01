@@ -385,7 +385,7 @@ bool SdlPostDistortion::Apply_Heat(SdlGpuFrame &frame, const SdlTarget &scene, c
     if(s.HeatDone && s.HeatApplied.Same_Identity(s.HeatMain))return s.fail("heat already recorded for this scene");
     // All queued readers of this persistent instance buffer must submit before its
     // next upload. The ordinary frame staging path copies before subsequent draws.
-    if(frame.Has_Pending_Work() && !frame.Flush())return s.fail("heat instance readers could not submit");
+    if(frame.Has_Pending_Work() && !frame.Flush("post_distortion"))return s.fail("heat instance readers could not submit");
     uint32_t offset=0;const unsigned bytes=unsigned(s.HeatRecords.size()*sizeof(float));
     auto *upload=frame.Upload_Space(bytes,offset);if(!upload)return s.fail("heat instance staging failed");
     std::memcpy(upload,s.HeatRecords.data(),bytes);frame.Queue_Buffer_Upload(s.HeatBuffer,offset,bytes);
@@ -430,7 +430,7 @@ bool SdlPostDistortion::Release(SdlGpuFrame &frame)
 {
     Impl &s = *State;
     if (!s.Owner) return true;
-    if (s.Owner != &frame || (frame.Has_Pending_Work() && !frame.Flush()))
+    if (s.Owner != &frame || (frame.Has_Pending_Work() && !frame.Flush("post_distortion")))
         return s.fail("release requires owning frame and submitted/discarded readers");
     if(s.HeatBuffer)SDL_ReleaseGPUBuffer(s.Device,s.HeatBuffer);s.HeatBuffer=nullptr;
     for (auto *program : {&s.Copy, &s.Warp, &s.HeatComposite}) {

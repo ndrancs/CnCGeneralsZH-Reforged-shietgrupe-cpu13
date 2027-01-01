@@ -99,6 +99,7 @@ public:
 
 	virtual void doDrawModule(const Matrix3D* transformMtx);
 	virtual void smoothMotionApply(Real alpha);	///< every -recordfps picture: the head and the flicker move on W3D's clock
+	virtual Bool hasActiveSmoothMotion() const { return m_glow3D != NULL; }
 	virtual void buildRenderObjects( Bool madeInTick );
 	virtual void releaseShadows(void) {};	///< we don't care about preserving temporary shadows.	
 	virtual void allocateShadows(void) {};	///< we don't care about preserving temporary shadows.

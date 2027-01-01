@@ -934,6 +934,12 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	// sorting them against the billboards clips one against the other and costs the sort as well.
 	const bool sort = Billboard &&
 										(Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) &&
+#ifdef __ANDROID__
+										// Additive blending is commutative (A + B == B + A): skipping Z-sort on Android
+										// routes fire/muzzle/spark/explosion particles through the point-group batcher and
+										// avoids fragmenting sorted alpha smoke runs.
+										(Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ONE) &&
+#endif
 										(Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) &&
 										(WW3D::Is_Sorting_Enabled());
 
@@ -1038,6 +1044,9 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 bool PointGroupClass::Would_Sort_Billboards(const ShaderClass &shader)
 {
 	return (shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) &&
+#ifdef __ANDROID__
+				 (shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ONE) &&
+#endif
 				 (shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) &&
 				 (WW3D::Is_Sorting_Enabled());
 }
@@ -1101,6 +1110,47 @@ void PointGroupClass::Insert_Sorted_Billboards(SortingBillboardRange *range, int
 	}
 
 	REF_PTR_RELEASE(range->Array);
+}
+
+void PointGroupClass::Draw_Direct_Billboards(const VertexFormatXYZNDUV2 *verts, int quads,
+	TextureClass *texture, const ShaderClass &shader)
+{
+	if (quads <= 0 || verts == NULL)
+		return;
+
+	ShaderClass point_shader(shader);
+	point_shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+	point_shader.Set_Primary_Gradient(ShaderClass::GRADIENT_MODULATE);
+	point_shader.Set_Texturing(texture ? ShaderClass::TEXTURING_ENABLE : ShaderClass::TEXTURING_DISABLE);
+
+	Matrix4x4 view;
+	DX8Wrapper::Get_Transform(D3DTS_VIEW,view);
+
+	Matrix4x4 identity(true);
+	DX8Wrapper::Set_Transform(D3DTS_WORLD,identity);
+	DX8Wrapper::Set_Transform(D3DTS_VIEW,identity);
+	DX8Wrapper::Set_Material(PointMaterial);
+	DX8Wrapper::Set_Shader(point_shader);
+	DX8Wrapper::Set_Texture(0,texture);
+	DX8Wrapper::Set_Index_Buffer(Quads, 0);
+
+	int offset_quads = 0;
+	while (offset_quads < quads)
+	{
+		const int chunk_quads = MIN(quads - offset_quads, MAX_QUAD_POINTS);
+		const unsigned short chunk_verts = (unsigned short)(chunk_quads * 4);
+		DynamicVBAccessClass point_verts(BUFFER_TYPE_DYNAMIC_DX8, dynamic_fvf_type, chunk_verts);
+		{
+			DynamicVBAccessClass::WriteLockClass lock(&point_verts);
+			memcpy(lock.Get_Formatted_Vertex_Array(), verts + offset_quads * 4,
+				(size_t)chunk_verts * sizeof(VertexFormatXYZNDUV2));
+		}
+		DX8Wrapper::Set_Vertex_Buffer(point_verts);
+		DX8Wrapper::Draw_Triangles(0, chunk_quads * 2, 0, chunk_verts);
+		offset_quads += chunk_quads;
+	}
+
+	DX8Wrapper::Set_Transform(D3DTS_VIEW,view);
 }
 
 void PointGroupClass::Update_Arrays(

@@ -246,7 +246,7 @@ void SdlPostAtmosphere::Abandon()
 bool SdlPostAtmosphere::Release(SdlGpuFrame &frame)
 {
     Impl &s=*State;if(!s.Owner)return true;
-    if(s.Owner!=&frame || (frame.Has_Pending_Work() && !frame.Flush()))return s.fail("release requires owner and submitted batch");
+    if(s.Owner!=&frame || (frame.Has_Pending_Work() && !frame.Flush("post_atmosphere")))return s.fail("release requires owner and submitted batch");
     for(auto &p:s.Programs){for(auto *pipeline:p.Pipelines)if(pipeline)SDL_ReleaseGPUGraphicsPipeline(s.Device,pipeline);if(p.Shader)SDL_ReleaseGPUShader(s.Device,p.Shader);p={};}
     if(s.Vertex)SDL_ReleaseGPUShader(s.Device,s.Vertex);
     if(s.Clamp)SDL_ReleaseGPUSampler(s.Device,s.Clamp);

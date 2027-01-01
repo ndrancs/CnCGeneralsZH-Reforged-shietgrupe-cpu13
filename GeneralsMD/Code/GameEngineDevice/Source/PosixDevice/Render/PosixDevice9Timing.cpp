@@ -204,7 +204,10 @@ void PosixDevice9::Timing_Report()
 
 bool Sdl_Creation_Log_Asked()
 {
-	static const bool asked = getenv("ZH_GPU_CREATION_LOG") != NULL;
+	static const bool asked = []() {
+		const char *env = getenv("ZH_GPU_CREATION_LOG");
+		return env != NULL && env[0] != '\0' && env[0] != '0';
+	}();
 	return asked;
 }
 
