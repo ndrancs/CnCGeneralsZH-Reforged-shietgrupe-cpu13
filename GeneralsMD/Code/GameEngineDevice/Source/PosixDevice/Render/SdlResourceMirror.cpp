@@ -127,62 +127,124 @@ bool Sdl_Convert_Level(const PosixImage & image, bool native, uint8_t * out)
 		for (unsigned int y = 0; y < height; ++y) {
 			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
 			uint8_t * target = out + (size_t)y * width * 4;
-			memcpy(target, row, (size_t)width * 4);
 			for (unsigned int x = 0; x < width; ++x) {
-				target[x * 4 + 3] = 255;
+				uint32_t px;
+				memcpy(&px, row + (size_t)x * 4, sizeof(px));
+				px |= 0xFF000000u;
+				memcpy(target + (size_t)x * 4, &px, sizeof(px));
 			}
 		}
 		return true;
 	}
-	// These 16-bit formats are common in the game's terrain and prop textures.  The generic codec
-	// expands each pixel through floats; integer channel expansion gives the same UNORM rounding.
+	if (image.format() == D3DFMT_R8G8B8) {
+		for (unsigned int y = 0; y < height; ++y) {
+			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
+			uint8_t * target = out + (size_t)y * width * 4;
+			for (unsigned int x = 0; x < width; ++x) {
+				target[(size_t)x * 4 + 0] = row[(size_t)x * 3 + 0];
+				target[(size_t)x * 4 + 1] = row[(size_t)x * 3 + 1];
+				target[(size_t)x * 4 + 2] = row[(size_t)x * 3 + 2];
+				target[(size_t)x * 4 + 3] = 255;
+			}
+		}
+		return true;
+	}
+	// These 16-bit formats are common in the game's terrain and prop textures.  Division-free bit
+	// replication with 32-bit stores expands each pixel cleanly and auto-vectorizes on ARM64.
 	const D3DFORMAT packedFormat = image.format();
 	if (packedFormat == D3DFMT_R5G6B5) {
 		for (unsigned int y = 0; y < height; ++y) {
 			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
 			uint8_t * target = out + (size_t)y * width * 4;
 			for (unsigned int x = 0; x < width; ++x) {
-				const unsigned int packed = (unsigned int)row[x * 2] | ((unsigned int)row[x * 2 + 1] << 8);
-				const unsigned int b = packed & 31;
-				const unsigned int g = (packed >> 5) & 63;
-				const unsigned int r = (packed >> 11) & 31;
-				target[x * 4 + 0] = (uint8_t)((b * 255 + 15) / 31);
-				target[x * 4 + 1] = (uint8_t)((g * 255 + 31) / 63);
-				target[x * 4 + 2] = (uint8_t)((r * 255 + 15) / 31);
-				target[x * 4 + 3] = 255;
+				uint16_t packed;
+				memcpy(&packed, row + (size_t)x * 2, sizeof(packed));
+				const uint32_t b5 = packed & 31u;
+				const uint32_t g6 = (packed >> 5) & 63u;
+				const uint32_t r5 = (packed >> 11) & 31u;
+				const uint32_t b = (b5 << 3) | (b5 >> 2);
+				const uint32_t g = (g6 << 2) | (g6 >> 4);
+				const uint32_t r = (r5 << 3) | (r5 >> 2);
+				const uint32_t outPx = b | (g << 8) | (r << 16) | 0xFF000000u;
+				memcpy(target + (size_t)x * 4, &outPx, sizeof(outPx));
 			}
 		}
 		return true;
 	}
-	if (packedFormat == D3DFMT_X1R5G5B5 || packedFormat == D3DFMT_A1R5G5B5) {
-		const bool alphaBit = packedFormat == D3DFMT_A1R5G5B5;
+	if (packedFormat == D3DFMT_X1R5G5B5) {
 		for (unsigned int y = 0; y < height; ++y) {
 			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
 			uint8_t * target = out + (size_t)y * width * 4;
 			for (unsigned int x = 0; x < width; ++x) {
-				const unsigned int packed = (unsigned int)row[x * 2] | ((unsigned int)row[x * 2 + 1] << 8);
-				const unsigned int b = packed & 31;
-				const unsigned int g = (packed >> 5) & 31;
-				const unsigned int r = (packed >> 10) & 31;
-				target[x * 4 + 0] = (uint8_t)((b * 255 + 15) / 31);
-				target[x * 4 + 1] = (uint8_t)((g * 255 + 15) / 31);
-				target[x * 4 + 2] = (uint8_t)((r * 255 + 15) / 31);
-				target[x * 4 + 3] = alphaBit ? ((packed & 0x8000) ? 255 : 0) : 255;
+				uint16_t packed;
+				memcpy(&packed, row + (size_t)x * 2, sizeof(packed));
+				const uint32_t b5 = packed & 31u;
+				const uint32_t g5 = (packed >> 5) & 31u;
+				const uint32_t r5 = (packed >> 10) & 31u;
+				const uint32_t b = (b5 << 3) | (b5 >> 2);
+				const uint32_t g = (g5 << 3) | (g5 >> 2);
+				const uint32_t r = (r5 << 3) | (r5 >> 2);
+				const uint32_t outPx = b | (g << 8) | (r << 16) | 0xFF000000u;
+				memcpy(target + (size_t)x * 4, &outPx, sizeof(outPx));
 			}
 		}
 		return true;
 	}
-	if (packedFormat == D3DFMT_A4R4G4B4 || packedFormat == D3DFMT_X4R4G4B4) {
-		const bool alpha4 = packedFormat == D3DFMT_A4R4G4B4;
+	if (packedFormat == D3DFMT_A1R5G5B5) {
 		for (unsigned int y = 0; y < height; ++y) {
 			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
 			uint8_t * target = out + (size_t)y * width * 4;
 			for (unsigned int x = 0; x < width; ++x) {
-				const unsigned int packed = (unsigned int)row[x * 2] | ((unsigned int)row[x * 2 + 1] << 8);
-				target[x * 4 + 0] = (uint8_t)((packed & 15) * 17);
-				target[x * 4 + 1] = (uint8_t)(((packed >> 4) & 15) * 17);
-				target[x * 4 + 2] = (uint8_t)(((packed >> 8) & 15) * 17);
-				target[x * 4 + 3] = alpha4 ? (uint8_t)(((packed >> 12) & 15) * 17) : 255;
+				uint16_t packed;
+				memcpy(&packed, row + (size_t)x * 2, sizeof(packed));
+				const uint32_t b5 = packed & 31u;
+				const uint32_t g5 = (packed >> 5) & 31u;
+				const uint32_t r5 = (packed >> 10) & 31u;
+				const uint32_t b = (b5 << 3) | (b5 >> 2);
+				const uint32_t g = (g5 << 3) | (g5 >> 2);
+				const uint32_t r = (r5 << 3) | (r5 >> 2);
+				const uint32_t a = (packed & 0x8000u) ? 0xFF000000u : 0u;
+				const uint32_t outPx = b | (g << 8) | (r << 16) | a;
+				memcpy(target + (size_t)x * 4, &outPx, sizeof(outPx));
+			}
+		}
+		return true;
+	}
+	if (packedFormat == D3DFMT_A4R4G4B4) {
+		for (unsigned int y = 0; y < height; ++y) {
+			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
+			uint8_t * target = out + (size_t)y * width * 4;
+			for (unsigned int x = 0; x < width; ++x) {
+				uint16_t packed;
+				memcpy(&packed, row + (size_t)x * 2, sizeof(packed));
+				const uint32_t b4 = packed & 15u;
+				const uint32_t g4 = (packed >> 4) & 15u;
+				const uint32_t r4 = (packed >> 8) & 15u;
+				const uint32_t a4 = (packed >> 12) & 15u;
+				const uint32_t outPx = ((b4 << 4) | b4)
+					| (((g4 << 4) | g4) << 8)
+					| (((r4 << 4) | r4) << 16)
+					| (((a4 << 4) | a4) << 24);
+				memcpy(target + (size_t)x * 4, &outPx, sizeof(outPx));
+			}
+		}
+		return true;
+	}
+	if (packedFormat == D3DFMT_X4R4G4B4) {
+		for (unsigned int y = 0; y < height; ++y) {
+			const uint8_t * row = bytes + (size_t)y * image.rowPitch();
+			uint8_t * target = out + (size_t)y * width * 4;
+			for (unsigned int x = 0; x < width; ++x) {
+				uint16_t packed;
+				memcpy(&packed, row + (size_t)x * 2, sizeof(packed));
+				const uint32_t b4 = packed & 15u;
+				const uint32_t g4 = (packed >> 4) & 15u;
+				const uint32_t r4 = (packed >> 8) & 15u;
+				const uint32_t outPx = ((b4 << 4) | b4)
+					| (((g4 << 4) | g4) << 8)
+					| (((r4 << 4) | r4) << 16)
+					| 0xFF000000u;
+				memcpy(target + (size_t)x * 4, &outPx, sizeof(outPx));
 			}
 		}
 		return true;
