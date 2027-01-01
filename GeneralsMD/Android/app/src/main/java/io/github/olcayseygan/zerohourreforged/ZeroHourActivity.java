@@ -147,6 +147,14 @@ public class ZeroHourActivity extends SDLActivity {
         try {
             Os.setenv("HOME", data, true);
             Os.setenv("XDG_DATA_HOME", data, true);
+            String launchArgs = getIntent() != null ? getIntent().getStringExtra("args") : null;
+            boolean gpuCreationLog = launchArgs != null && launchArgs.contains("-gpucreationlog");
+            if (gpuCreationLog) {
+                Os.setenv("ZH_GPU_CREATION_LOG", "1", true);
+            } else {
+                Os.unsetenv("ZH_GPU_CREATION_LOG");
+            }
+            if (gpuCreationLog) getIntent().putExtra("args", launchArgs.replace("-gpucreationlog", "").trim());
             SharedPreferences prefs = getSharedPreferences("launcher", MODE_PRIVATE);
             File shaderCache = new File(getCacheDir(), "shaders-v1-" + shaderCacheVersion());
             boolean cacheReady = shaderCache.isDirectory() || shaderCache.mkdirs();
