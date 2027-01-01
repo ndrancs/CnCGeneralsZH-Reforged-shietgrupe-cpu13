@@ -505,7 +505,7 @@ unsigned int SdlPipelineCache::Warm_From_Cache(
 	Warming = true;
 	for (unsigned int count = 0; count < 256; ++count) {
 		const double elapsedMs = (double)(SDL_GetTicksNS() - t0) / 1.0e6;
-		if (elapsedMs > 2500.0) {
+		if (elapsedMs > 1000.0) {
 			break;
 		}
 		uint32_t magic = 0;

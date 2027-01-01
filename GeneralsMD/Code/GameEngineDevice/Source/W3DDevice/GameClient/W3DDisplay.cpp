@@ -81,6 +81,9 @@ static void drawFramerateBar(void);
 #include "GameLogic/Module/PhysicsUpdate.h"
 
 #include "GameClient/CommandXlat.h"	// FilterTypes, for the render scale's screen filters
+#ifdef __ANDROID__
+#include <vector>
+#endif
 #include "GameClient/Drawable.h"
 #include "W3DDevice/GameClient/W3DSmoothMotion.h"
 #include "W3DDevice/GameClient/Module/W3DFractureDraw.h"
@@ -2357,6 +2360,9 @@ bool TheSmoothMotionActive = false;
 float TheSmoothMotionAlpha = 1.0f;
 static UnsignedInt s_smoothPositionFrame = 0xFFFFFFFFu;
 static UnsignedInt s_smoothModelFrame = 0xFFFFFFFFu;
+#ifdef __ANDROID__
+static std::vector<DrawableID> s_smoothActiveDrawables;
+#endif
 static Bool s_smoothApplied = FALSE;
 static Bool s_smoothBehind = FALSE;		// this picture is a whole tick or more behind: nothing captured or blended
 static Bool s_pacingNoted = FALSE;			// ZH_SMOOTH_MOTION_STATS samples this pass's pictures, of s_pacingFrame
@@ -2486,6 +2492,82 @@ static void smoothMotionApply()
 	const UnsignedInt frame = TheGameClient->getFrame();
 	const Bool newTick = frame != s_smoothModelFrame;
 	s_smoothModelFrame = frame;
+#ifdef __ANDROID__
+	static const Bool stats = getenv("ZH_SMOOTH_MOTION_STATS") != NULL;
+	if (newTick)
+	{
+		s_smoothActiveDrawables.clear();
+		for (Drawable *draw = TheGameClient->firstDrawable(); draw != NULL; draw = draw->getNextDrawable())
+		{
+			TheGameClient->prefetchDrawablesAfter(draw, GameClient::WALK_DRAWABLES);
+			DrawModule **modules = draw->getDrawModules();
+			if (modules == NULL)
+				continue;
+			const Bool marked = draw->isMotionDiscontinuous();
+			for (DrawModule **dm = modules; *dm; ++dm)
+				(*dm)->smoothMotionCapture(frame, marked);
+			draw->clearMotionDiscontinuity();
+			static const Bool leak = getenv("ZH_R1_LEAK") != NULL;
+			Coord3D shown;
+			if (leak && draw->getObject() != NULL && draw->getSmoothMotionPosition(0.5f, &shown))
+				draw->getObject()->setPosition(&shown);
+			Bool anyActive = FALSE;
+			for (DrawModule **dm = modules; *dm; ++dm)
+			{
+				if ((*dm)->hasActiveSmoothMotion())
+				{
+					anyActive = TRUE;
+					(*dm)->smoothMotionApply(TheSmoothMotionAlpha);
+				}
+			}
+			if (anyActive)
+				s_smoothActiveDrawables.push_back(draw->getID());
+			if (stats && draw->getObject() != NULL && draw->getObject()->isKindOf(KINDOF_AIRCRAFT)
+				&& draw->getSmoothMotionPosition(TheSmoothMotionAlpha, &shown))
+			{
+				const Coord3D *logic = draw->getPosition();
+				const Real dx = logic->x - shown.x, dy = logic->y - shown.y, dz = logic->z - shown.z;
+				const Real lead = sqrtf(dx * dx + dy * dy + dz * dz);
+				s_aircraftLeadSum += lead;
+				++s_aircraftLeadCount;
+				if (lead > s_aircraftLeadMax)
+					s_aircraftLeadMax = lead;
+				const Real radius = draw->getObject()->getGeometryInfo().getBoundingSphereRadius();
+				if (radius > s_aircraftRadiusMax)
+					s_aircraftRadiusMax = radius;
+			}
+		}
+	}
+	else
+	{
+		for (size_t i = 0; i < s_smoothActiveDrawables.size(); ++i)
+		{
+			Drawable *draw = TheGameClient->findDrawableByID(s_smoothActiveDrawables[i]);
+			if (draw == NULL)
+				continue;
+			DrawModule **modules = draw->getDrawModules();
+			if (modules == NULL)
+				continue;
+			for (DrawModule **dm = modules; *dm; ++dm)
+				(*dm)->smoothMotionApply(TheSmoothMotionAlpha);
+			Coord3D shown;
+			if (stats && draw->getObject() != NULL && draw->getObject()->isKindOf(KINDOF_AIRCRAFT)
+				&& draw->getSmoothMotionPosition(TheSmoothMotionAlpha, &shown))
+			{
+				const Coord3D *logic = draw->getPosition();
+				const Real dx = logic->x - shown.x, dy = logic->y - shown.y, dz = logic->z - shown.z;
+				const Real lead = sqrtf(dx * dx + dy * dy + dz * dz);
+				s_aircraftLeadSum += lead;
+				++s_aircraftLeadCount;
+				if (lead > s_aircraftLeadMax)
+					s_aircraftLeadMax = lead;
+				const Real radius = draw->getObject()->getGeometryInfo().getBoundingSphereRadius();
+				if (radius > s_aircraftRadiusMax)
+					s_aircraftRadiusMax = radius;
+			}
+		}
+	}
+#else
 	for (Drawable *draw = TheGameClient->firstDrawable(); draw != NULL; draw = draw->getNextDrawable())
 	{
 		TheGameClient->prefetchDrawablesAfter(draw, GameClient::WALK_DRAWABLES);
@@ -2527,6 +2609,7 @@ static void smoothMotionApply()
 				s_aircraftRadiusMax = radius;
 		}
 	}
+#endif
 	s_smoothApplied = TRUE;
 	s_smoothPassTicks += Clock_Ticks() - passStart;
 }
@@ -2581,6 +2664,19 @@ static void smoothMotionRestore()
 		return;
 	s_smoothApplied = FALSE;
 	const Int64 passStart = Clock_Ticks();
+#ifdef __ANDROID__
+	for (size_t i = 0; i < s_smoothActiveDrawables.size(); ++i)
+	{
+		Drawable *draw = TheGameClient->findDrawableByID(s_smoothActiveDrawables[i]);
+		if (draw == NULL)
+			continue;
+		DrawModule **modules = draw->getDrawModules();
+		if (modules == NULL)
+			continue;
+		for (DrawModule **dm = modules; *dm; ++dm)
+			(*dm)->smoothMotionRestore();
+	}
+#else
 	for (Drawable *draw = TheGameClient->firstDrawable(); draw != NULL; draw = draw->getNextDrawable())
 	{
 		DrawModule **modules = draw->getDrawModules();
@@ -2589,6 +2685,7 @@ static void smoothMotionRestore()
 		for (DrawModule **dm = modules; *dm; ++dm)
 			(*dm)->smoothMotionRestore();
 	}
+#endif
 	s_smoothPassTicks += Clock_Ticks() - passStart;
 }
 

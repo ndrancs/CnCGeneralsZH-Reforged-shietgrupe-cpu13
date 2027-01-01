@@ -425,6 +425,7 @@ public:
 	virtual void smoothMotionCapture(UnsignedInt clientFrame, Bool marked);
 	virtual void smoothMotionApply(Real alpha);
 	virtual void smoothMotionRestore();
+	virtual Bool hasActiveSmoothMotion() const;
 	// Read-only time of the displayed transform, for client effects that estimate motion.
 	Real clientOnly_getRenderMotionSamplePhase() const {
 		return m_smoothMotion.Applied && m_smoothMotion.Model == m_renderObject ? TheSmoothMotionAlpha : 1.0f;
